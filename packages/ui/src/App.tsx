@@ -1,0 +1,314 @@
+import {
+  adjustPhase,
+  advanceAll,
+  configurePomodoro,
+  dropFocusLog,
+  emptyDoc,
+  isTemporal,
+  resetPomodoro,
+  skipPhase,
+  togglePomodoro,
+  type PomodoroResult,
+  moveBar,
+  normalizeOrder,
+  resetTimer,
+  stepCounter,
+  toggleTimer,
+  type Bar,
+  type Doc,
+  type Settings,
+  type StorageAdapter,
+} from '@progress-tracker/core';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { BarCard } from './BarCard';
+import { BarEditor } from './BarEditor';
+import { PomodoroCard } from './PomodoroCard';
+import { StatsView } from './StatsView';
+import type { Platform } from './platform';
+import { useNow } from './util';
+import { HelpView, SettingsView, TipsView } from './Views';
+
+type Page = 'bars' | 'stats' | 'settings' | 'help' | 'tips';
+
+export interface AppProps {
+  adapter: StorageAdapter;
+  platform: Platform;
+}
+
+function applyTheme(theme: Settings['theme']) {
+  const root = document.documentElement;
+  if (theme === 'system') root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', theme);
+}
+
+export function App({ adapter, platform }: AppProps) {
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [page, setPage] = useState<Page>('bars');
+  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [undo, setUndo] = useState<{ bar: Bar; index: number } | null>(null);
+  const [syncMsg, setSyncMsg] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const dragFrom = useRef<number | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    let alive = true;
+    adapter
+      .load()
+      .then((d) => alive && setDoc(d))
+      .catch((e: unknown) => {
+        setLoadError(e instanceof Error ? e.message : String(e));
+        setDoc(emptyDoc());
+      });
+    const off = adapter.subscribe((d) => setDoc(d));
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [adapter]);
+
+  useEffect(() => {
+    if (doc) applyTheme(doc.settings.theme);
+  }, [doc?.settings.theme]);
+
+  const bars = doc ? normalizeOrder(doc.bars) : [];
+  const now = useNow(bars.some(isTemporal));
+  // Time-driven Pomodoro phase changes are displayed here but persisted only by the background
+  // (so each phase end produces exactly one notification and sound).
+  const view = doc ? advanceAll(doc, now).doc : null;
+  const viewBars = view ? normalizeOrder(view.bars) : [];
+
+  const commit = useCallback(
+    (next: Doc) => {
+      setDoc(next);
+      void adapter.save(next).catch((e: unknown) => setSyncMsg(e instanceof Error ? e.message : 'Save failed'));
+    },
+    [adapter],
+  );
+
+  if (!doc) return <div class="loading">Loading…</div>;
+
+  const setBars = (next: Bar[]) => commit({ ...doc, bars: next });
+  const replaceBar = (bar: Bar) => setBars(bars.map((b) => (b.key === bar.key ? bar : b)));
+  const saveSettings = (settings: Settings) => {
+    commit({ ...doc, settings });
+    platform.applySettings?.(settings);
+  };
+
+  const pomo = (fn: (d: Doc, key: string, now: number) => PomodoroResult, key: string) => commit(fn(doc, key, Date.now()).doc);
+
+  const remove = (bar: Bar, index: number) => {
+    setBars(bars.filter((b) => b.key !== bar.key));
+    setUndo({ bar, index });
+    clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => {
+      setUndo(null);
+      // The undo window has passed: drop the deleted bar's focus history too.
+      if (bar.type === 'pomodoro') {
+        void adapter.load().then((d) => {
+          if (!d.bars.some((b) => b.key === bar.key)) commit(dropFocusLog(d, bar.key));
+        });
+      }
+    }, 5000);
+  };
+  const restore = () => {
+    if (!undo) return;
+    const list = bars.filter((b) => b.key !== undo.bar.key);
+    list.splice(undo.index, 0, undo.bar);
+    setBars(list.map((b, i) => ({ ...b, order: i })));
+    setUndo(null);
+  };
+
+  const forceSync = async () => {
+    setSyncMsg('Syncing…');
+    try {
+      const { doc: merged, message } = await adapter.forceSync();
+      setDoc(merged);
+      setSyncMsg(message);
+    } catch (e) {
+      setSyncMsg(e instanceof Error ? e.message : 'Sync failed');
+    }
+  };
+
+  const nav = (p: Page) => {
+    setPage(p);
+    setEditing(null);
+  };
+
+  return (
+    <div class={`app view-${platform.view}`}>
+      <header class="topbar">
+        <nav class="menu" aria-label="Main">
+          <button
+            class="link"
+            onClick={() => {
+              setPage('bars');
+              setEditing('new');
+            }}
+          >
+            Add bar
+          </button>
+          <button class="link" aria-current={page === 'stats' ? 'page' : undefined} onClick={() => nav('stats')}>
+            Stats
+          </button>
+          <button class="link" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => nav('settings')}>
+            Settings
+          </button>
+        </nav>
+        <h1>
+          <button class="title" onClick={() => nav('bars')}>
+            Progress Tracker
+          </button>
+        </h1>
+        <nav class="menu" aria-label="Info">
+          <button class="link" aria-current={page === 'help' ? 'page' : undefined} onClick={() => nav('help')}>
+            Help
+          </button>
+          <button class="link" aria-current={page === 'tips' ? 'page' : undefined} onClick={() => nav('tips')}>
+            Tips
+          </button>
+          {platform.openSidePanel && (
+            <button class="link icon" onClick={platform.openSidePanel} title="Open side panel" aria-label="Open side panel">
+              ◧
+            </button>
+          )}
+          {platform.openTab && (
+            <button class="link icon" onClick={platform.openTab} title="Open in a tab" aria-label="Open in a tab">
+              ⤢
+            </button>
+          )}
+        </nav>
+      </header>
+
+      <main class="content">
+        {loadError && (
+          <p class="error" role="alert">
+            Could not load saved bars: {loadError}
+          </p>
+        )}
+        {page === 'settings' && (
+          <SettingsView doc={doc} platform={platform} onSettings={saveSettings} onReplaceDoc={commit} />
+        )}
+        {page === 'stats' && view && <StatsView doc={view} now={now} />}
+        {page === 'help' && <HelpView />}
+        {page === 'tips' && <TipsView />}
+        {page === 'bars' && (
+          <>
+            {viewBars.map((bar, index) =>
+              editing === bar.key ? (
+                <BarEditor
+                  key={bar.key}
+                  bar={bars.find((b) => b.key === bar.key) ?? bar}
+                  bars={bars}
+                  assetUrl={platform.assetUrl}
+                  order={bar.order}
+                  onCancel={() => setEditing(null)}
+                  onSave={(b) => {
+                    const old = bars.find((x) => x.key === b.key);
+                    if (b.type === 'pomodoro' && old?.type === 'pomodoro' && b.pomodoro) {
+                      // Keep the running session; apply name/note, then the new configuration.
+                      const renamed = { ...doc, bars: bars.map((x) => (x.key === b.key ? { ...x, name: b.name, note: b.note, updatedAt: b.updatedAt } : x)) };
+                      commit(configurePomodoro(renamed, b.key, b.pomodoro.config, Date.now()).doc);
+                    } else replaceBar(b);
+                    setEditing(null);
+                  }}
+                />
+              ) : bar.type === 'pomodoro' && bar.pomodoro && view ? (
+                <PomodoroCard
+                  key={bar.key}
+                  bar={bar}
+                  doc={view}
+                  index={index}
+                  count={bars.length}
+                  now={now}
+                  onToggle={() => pomo(togglePomodoro, bar.key)}
+                  onSkip={() => pomo(skipPhase, bar.key)}
+                  onReset={() => pomo(resetPomodoro, bar.key)}
+                  onAdjust={(d) => pomo((x, k, t) => adjustPhase(x, k, d, t), bar.key)}
+                  onGoal={(minutes) =>
+                    pomo((x, k, t) => configurePomodoro(x, k, { ...bar.pomodoro!.config, dailyGoalMinutes: minutes }, t), bar.key)
+                  }
+                  onEdit={() => setEditing(bar.key)}
+                  onDelete={() => remove(bars.find((b) => b.key === bar.key) ?? bar, index)}
+                  onMove={(to) => {
+                    setBars(moveBar(bars, index, to, Date.now()));
+                    requestAnimationFrame(() =>
+                      document.querySelector<HTMLButtonElement>(`[data-key="${bar.key}"] .handle`)?.focus(),
+                    );
+                  }}
+                  onDragStartIndex={(i) => (dragFrom.current = i)}
+                  onDropOnIndex={(i) => {
+                    if (dragFrom.current !== null) setBars(moveBar(bars, dragFrom.current, i, Date.now()));
+                    dragFrom.current = null;
+                  }}
+                />
+              ) : (
+                <BarCard
+                  key={bar.key}
+                  bar={bar}
+                  index={index}
+                  count={bars.length}
+                  now={now}
+                  onStep={(d) => replaceBar(stepCounter(bar, d, Date.now()))}
+                  onToggle={() => replaceBar(toggleTimer(bar, Date.now()))}
+                  onReset={() => replaceBar(resetTimer(bar, Date.now()))}
+                  onEdit={() => setEditing(bar.key)}
+                  onDelete={() => remove(bar, index)}
+                  onMove={(to) => {
+                    setBars(moveBar(bars, index, to, Date.now()));
+                    // keep keyboard focus on the moved handle
+                    requestAnimationFrame(() =>
+                      document.querySelector<HTMLButtonElement>(`[data-key="${bar.key}"] .handle`)?.focus(),
+                    );
+                  }}
+                  onDragStartIndex={(i) => (dragFrom.current = i)}
+                  onDropOnIndex={(i) => {
+                    if (dragFrom.current !== null) setBars(moveBar(bars, dragFrom.current, i, Date.now()));
+                    dragFrom.current = null;
+                  }}
+                />
+              ),
+            )}
+            {editing === 'new' ? (
+              <BarEditor
+                order={bars.length}
+                bars={bars}
+                assetUrl={platform.assetUrl}
+                onCancel={() => setEditing(null)}
+                onSave={(b) => {
+                  setBars([...bars, b]);
+                  setEditing(null);
+                }}
+              />
+            ) : (
+              <button class="card add" onClick={() => setEditing('new')}>
+                Add a new bar.
+              </button>
+            )}
+          </>
+        )}
+      </main>
+
+      {undo && (
+        <div class="toast" role="status">
+          Deleted “{undo.bar.name}”.
+          <button class="btn" onClick={restore}>
+            Undo
+          </button>
+        </div>
+      )}
+
+      <footer class="footer">
+        <button class="link" onClick={() => void forceSync()}>
+          Force Sync
+        </button>
+        <span class="sync" role="status" aria-live="polite">
+          {syncMsg || adapter.status()}
+        </span>
+        <a href="https://github.com/organisciak/progress-timer" target="_blank" rel="noopener noreferrer">
+          Based on progress-timer by Peter Organisciak
+        </a>
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@progress-tracker/extension",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch --mode development",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@progress-tracker/core": "workspace:*",
+    "@progress-tracker/ui": "workspace:*",
+    "preact": "^10.27.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
+  }
+}

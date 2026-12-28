@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.zip
+.tmp/
+coverage/
+
+# Pixabay sounds: bundled into the extension build, not published as standalone files (see ASSETS.md).
+sounds/*
+!sounds/README.md
+# Read-only reference clone of the original project.
+_upstream/
+
+# Private notes and working prompts (kept locally, not published).
+*.local.md
+REBUILD_PROMPT.md

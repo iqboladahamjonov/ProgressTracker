@@ -1,0 +1,209 @@
+import {
+  importInto,
+  parseDoc,
+  serializeDoc,
+  SchemaError,
+  type Doc,
+  type Settings,
+} from '@progress-tracker/core';
+import { useEffect, useState } from 'preact/hooks';
+import type { Platform } from './platform';
+
+export function SettingsView({
+  doc,
+  platform,
+  onSettings,
+  onReplaceDoc,
+}: {
+  doc: Doc;
+  platform: Platform;
+  onSettings: (s: Settings) => void;
+  onReplaceDoc: (d: Doc) => void;
+}) {
+  const s = doc.settings;
+  const [mode, setMode] = useState<'merge' | 'replace'>('merge');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const exportJson = () => {
+    const blob = new Blob([serializeDoc(doc)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `progress-tracker-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const imported = parseDoc(await file.text());
+      const next = importInto(doc, imported, mode);
+      onReplaceDoc(next);
+      setMsg({ ok: true, text: `Imported ${imported.bars.length} bar(s) (${mode}).` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof SchemaError ? e.message : 'Could not read that file.' });
+    }
+  };
+
+  return (
+    <section class="card page" aria-labelledby="settings-h">
+      <h2 id="settings-h">Settings</h2>
+      <label>
+        Theme
+        <select value={s.theme} onChange={(e) => onSettings({ ...s, theme: e.currentTarget.value as Settings['theme'] })}>
+          <option value="system">Match system</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={s.notifications}
+          onChange={(e) => onSettings({ ...s, notifications: e.currentTarget.checked })}
+        />
+        Notify me when a timer or due date is reached
+      </label>
+      {platform.supportsToolbarSetting && (
+        <label>
+          Toolbar click opens
+          <select
+            value={s.toolbarClick}
+            onChange={(e) => onSettings({ ...s, toolbarClick: e.currentTarget.value as Settings['toolbarClick'] })}
+          >
+            <option value="sidePanel">Side panel</option>
+            <option value="popup">Popup</option>
+          </select>
+        </label>
+      )}
+      {platform.getShortcuts && <Shortcuts platform={platform} />}
+      <h3>Backup</h3>
+      <p class="hint">Export your bars as JSON, or import an export (also accepts the original progress-timer format).</p>
+      <div class="form-actions start">
+        <button class="btn" onClick={exportJson}>
+          Export JSON
+        </button>
+        <label class="btn file">
+          Import JSON…
+          <input
+            type="file"
+            accept="application/json,.json"
+            onChange={(e) => {
+              void importFile(e.currentTarget.files?.[0]);
+              e.currentTarget.value = '';
+            }}
+          />
+        </label>
+      </div>
+      <fieldset class="types">
+        <legend>When importing</legend>
+        <label class={mode === 'merge' ? 'chip on' : 'chip'}>
+          <input type="radio" name="imode" checked={mode === 'merge'} onChange={() => setMode('merge')} />
+          Merge (newer copy wins)
+        </label>
+        <label class={mode === 'replace' ? 'chip on' : 'chip'}>
+          <input type="radio" name="imode" checked={mode === 'replace'} onChange={() => setMode('replace')} />
+          Replace everything
+        </label>
+      </fieldset>
+      {msg && (
+        <p class={msg.ok ? 'ok' : 'error'} role={msg.ok ? 'status' : 'alert'}>
+          {msg.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Shortcuts({ platform }: { platform: Platform }) {
+  const [list, setList] = useState<Array<{ name: string; description: string; shortcut: string }> | null>(null);
+  useEffect(() => {
+    void platform.getShortcuts?.().then(setList);
+  }, [platform]);
+  return (
+    <>
+      <h3>Keyboard shortcuts</h3>
+      {list?.length ? (
+        <ul class="shortcuts">
+          {list.map((c) => (
+            <li key={c.name}>
+              <span>{c.description}</span>{' '}
+              {c.shortcut ? <kbd>{c.shortcut}</kbd> : <em class="error">No shortcut set — assign one</em>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="hint">Loading…</p>
+      )}
+      {platform.openShortcuts && (
+        <button class="btn" onClick={platform.openShortcuts}>
+          Change shortcuts…
+        </button>
+      )}
+    </>
+  );
+}
+
+export function HelpView() {
+  return (
+    <section class="card page prose" aria-labelledby="help-h">
+      <h2 id="help-h">Help</h2>
+      <h3>Counter</h3>
+      <p>
+        Tracks a number between a start and an end — words written, pages read, items collected. Use the quick-step
+        buttons (−50 … +50 by default; change them in the editor) or type a value in the editor.
+      </p>
+      <h3>Due date</h3>
+      <p>
+        Shows how much time has passed between a start and a due date. It fills by itself as real time passes.
+      </p>
+      <h3>Timer</h3>
+      <p>
+        A stopwatch toward a goal duration. Start and pause as you work; time keeps counting even when the panel is
+        closed or the browser restarts. Reset sets it back to zero.
+      </p>
+      <h3>Pomodoro</h3>
+      <p>
+        Set a daily focus goal (for example 2 hours) and the bar splits it into 25-minute focus sessions with 5-minute
+        breaks and a 15-minute long break after every fourth session (all adjustable). Only focus time counts toward the
+        goal; breaks and pauses don't. Each Pomodoro bar has its own goal, streak and history. The background moves to the
+        next phase, notifies you and plays the sound you picked even when the panel is closed. Use Skip to end a phase
+        early, ±1 to adjust it, and Reset to re-plan what's left of today's goal.
+      </p>
+      <h3>Colours</h3>
+      <p>A red bar means the value is outside its range — past the goal, or before the start.</p>
+      <h3>Sync and backup</h3>
+      <p>
+        Bars sync between your signed-in Chrome browsers. If sync storage is full they are kept on this device only.
+        "Force Sync" re-reads and merges both copies. Use Settings → Export for a backup file.
+      </p>
+      <h3>About</h3>
+      <p>
+        Progress Tracker is a rebuild of{' '}
+        <a href="https://github.com/organisciak/progress-timer" target="_blank" rel="noopener noreferrer">
+          progress-timer
+        </a>{' '}
+        by Peter Organisciak, used under the MIT License. Your data never leaves your browser. Sounds by universfield and
+        transcendedlifting on Pixabay (Pixabay Content License).
+      </p>
+    </section>
+  );
+}
+
+export function TipsView() {
+  return (
+    <section class="card page prose" aria-labelledby="tips-h">
+      <h2 id="tips-h">Tips</h2>
+      <ul>
+        <li>Count down instead of up: make a counter's start larger than its end.</li>
+        <li>Reorder bars by dragging the ⠿ handle, or focus it and press ↑ / ↓.</li>
+        <li>Notes support **bold**, *italic*, lists and links.</li>
+        <li>Keep a "Time until due date" bar for every deadline this month.</li>
+        <li>Open the full-page view from the ⤢ button for a bigger layout.</li>
+        <li>Deleted a bar by mistake? Press Undo within 5 seconds.</li>
+        <li>Link a Pomodoro bar to one or more timers or counters to log every focus session there too.</li>
+        <li>Use the keyboard shortcuts (Settings) to start, pause or skip without opening the panel.</li>
+      </ul>
+    </section>
+  );
+}

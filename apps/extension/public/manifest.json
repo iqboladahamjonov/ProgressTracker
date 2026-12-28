@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Progress Tracker",
+  "short_name": "Progress",
+  "version": "1.0.0",
+  "description": "Progress bars for counters, deadlines, timers and Pomodoro focus sessions. Works offline; your data stays in Chrome.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Progress Tracker",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "app.html"
+  },
+  "background": {
+    "service_worker": "sw.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications",
+    "sidePanel",
+    "offscreen"
+  ],
+  "commands": {
+    "toggle-pomodoro": {
+      "suggested_key": {
+        "default": "Alt+Shift+O",
+        "mac": "MacCtrl+Shift+O"
+      },
+      "description": "Start / pause the Pomodoro timer"
+    },
+    "skip-phase": {
+      "suggested_key": {
+        "default": "Alt+Shift+K",
+        "mac": "MacCtrl+Shift+K"
+      },
+      "description": "Skip the current Pomodoro phase"
+    }
+  }
+}

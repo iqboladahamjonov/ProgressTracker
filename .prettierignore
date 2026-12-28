@@ -1,0 +1,5 @@
+_upstream/
+openspec/
+dist/
+pnpm-lock.yaml
+.tmp/
