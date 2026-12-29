@@ -12,6 +12,7 @@
   "dependencies": {
     "@progress-tracker/core": "workspace:*",
     "@progress-tracker/ui": "workspace:*",
+    "firebase": "^11.10.0",
     "preact": "^10.27.0"
   },
   "devDependencies": {

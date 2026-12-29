@@ -68,7 +68,7 @@ describe('ChromeStorageAdapter', () => {
     const a = new ChromeStorageAdapter({ debounceMs: 0 });
     const bars = Array.from({ length: 5 }, (_, i) => createBar({ type: 'counter', name: 'bar ' + i }, T0, i));
     await a.save({ ...emptyDoc(), bars });
-    expect(a.status()).toMatch(/Sync off/);
+    expect(a.status()).toMatch(/Browser sync is full/);
     expect(local.data.mode).toBe('local');
     const reloaded = await new ChromeStorageAdapter().load();
     expect(reloaded.bars).toHaveLength(5);

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Progress Tracker — sign in</title>
+    <link rel="stylesheet" href="/auth/finish.css" />
+  </head>
+  <body>
+    <main>
+      <img src="/icon-128.png" width="64" height="64" alt="" />
+      <h1>Progress Tracker</h1>
+      <p id="status" role="status">Signing you in…</p>
+      <div id="fallback" hidden>
+        <p>
+          Open this page in the browser where you asked for the sign-in link, or copy the link and paste it into
+          Progress Tracker → Settings → Sync across devices → <strong>Paste link</strong>.
+        </p>
+        <button id="copy" type="button">Copy sign-in link</button>
+        <p id="copied" role="status" hidden>Copied. You can close this tab after pasting it.</p>
+      </div>
+    </main>
+    <script src="/auth/finish.js"></script>
+  </body>
+</html>

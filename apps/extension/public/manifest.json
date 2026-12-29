@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Progress Tracker",
   "short_name": "Progress",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Progress bars for counters, deadlines, timers and Pomodoro focus sessions. Works offline; your data stays in Chrome.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -47,5 +47,15 @@
       },
       "description": "Skip the current Pomodoro phase"
     }
+  },
+  "optional_host_permissions": [
+    "https://firestore.googleapis.com/*",
+    "https://identitytoolkit.googleapis.com/*",
+    "https://securetoken.googleapis.com/*"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://progress-tracker-prod-apps.web.app/*"
+    ]
   }
 }

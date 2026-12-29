@@ -5,7 +5,7 @@ import type { Platform } from './platform';
 import './styles.css';
 
 export { App } from './App';
-export type { Platform, ViewKind } from './platform';
+export type { Platform, ViewKind, SyncClient, SyncPhase, SyncStatus } from './platform';
 
 export function mount(el: HTMLElement, adapter: StorageAdapter, platform: Platform) {
   render(<App adapter={adapter} platform={platform} />, el);

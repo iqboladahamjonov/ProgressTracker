@@ -220,3 +220,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-fa
 
 .links { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px 8px; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .links legend { font-size: 0.82rem; padding: 0 4px; }
+
+/* ---------- Sync settings ---------- */
+.sync { display: flex; flex-direction: column; gap: 8px; }
+.sync-box { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+.sync-box h4 { margin: 0; font-size: 0.9rem; }
+.recovery { display: block; font-size: 0.95rem; letter-spacing: 0.04em; word-break: break-all; background: var(--track); padding: 8px; border-radius: 4px; user-select: all; }
+.btn.danger { background: var(--over); }
+details summary { cursor: pointer; }

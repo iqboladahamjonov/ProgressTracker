@@ -1,5 +1,8 @@
-## ADDED Requirements
+# cross-device-sync Specification
 
+## Purpose
+Defines how optional cross-device sync moves data: end-to-end encrypted records with opaque IDs, which settings sync, the push and pull schedule, newest-wins conflict resolution with day-by-day focus-history merge, deletion markers, offline operation and the sync status shown to the user.
+## Requirements
 ### Requirement: End-to-end encrypted records
 Each bar, each Pomodoro bar's focus history and the synced settings SHALL be stored in the backend as separate records encrypted on the device with AES-256-GCM under the account's data key, with a fresh IV per write and `uid|recordId` as additional authenticated data. Record IDs SHALL be an HMAC of the local key, so the backend can't see bar keys, names, notes, values, settings or history. Only ciphertext, the opaque ID, a deleted flag, timestamps and a random device ID SHALL be visible to the backend.
 
@@ -41,15 +44,15 @@ For bar and settings records the version with the newer `updatedAt` SHALL win, t
 - **THEN** both devices show the larger total for that day, and no device's total decreases
 
 ### Requirement: Deletion markers
-Deleting a bar SHALL record a deletion marker (bar key and time) locally and upload the bar's record as deleted with no content. A deletion marker SHALL win over any version of the bar with an older `updatedAt`. Markers SHALL be kept for 90 days. The bar's focus history SHALL be deleted with it once the undo window has passed.
+Deleting a bar SHALL record a deletion marker (bar key and time) locally and upload the bar's record as deleted with no content. A deletion marker SHALL win over any version of the bar with an older `updatedAt`. Markers SHALL be kept for 90 days. The bar's focus history SHALL be deleted with it, and restored by Undo.
 
 #### Scenario: Deleted bar stays deleted
 - **WHEN** a bar is deleted on laptop A and laptop B, which still has the bar, syncs later
 - **THEN** the bar disappears on laptop B and does not reappear on laptop A
 
-#### Scenario: Undo before sync
+#### Scenario: Undo after delete
 - **WHEN** a bar is deleted and restored with Undo within 5 seconds
-- **THEN** no deletion is synced and the bar remains on all devices
+- **THEN** the restore is saved as a newer edit than the deletion, so after the next sync the bar exists on all devices (other devices may briefly show it as deleted)
 
 ### Requirement: Offline operation
 Local storage SHALL remain the source of truth. Editing SHALL work without a network connection, queued changes SHALL survive browser restarts, and they SHALL be pushed once the connection returns.
@@ -64,3 +67,4 @@ The footer and Settings SHALL show one of: "Synced with your browser" (sync off)
 #### Scenario: Status after success
 - **WHEN** a pull completes successfully
 - **THEN** the footer shows "Synced across devices" with the time of the last successful sync
+

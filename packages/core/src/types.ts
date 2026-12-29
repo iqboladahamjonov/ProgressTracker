@@ -58,6 +58,8 @@ export interface Doc {
   bars: Bar[];
   settings: Settings;
   focusLog: FocusLog;
+  /** Deletion markers: bar key → epoch ms when it was deleted (kept 90 days). */
+  tombstones: Record<string, number>;
 }
 
 export const DEFAULT_STEPS: readonly number[] = [-50, -5, -1, 1, 5, 50];

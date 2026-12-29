@@ -13,3 +13,12 @@ _upstream/
 # Private notes and working prompts (kept locally, not published).
 *.local.md
 REBUILD_PROMPT.md
+
+# Firebase: local state, logs and credentials (the web config in apps/extension/src/sync/config.ts is public by design).
+firebase/node_modules/
+firebase/.firebase/
+firebase-debug*.log
+firestore-debug*.log
+ui-debug*.log
+*-service-account*.json
+serviceAccount*.json

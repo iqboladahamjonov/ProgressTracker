@@ -1,0 +1,16 @@
+{
+  "name": "@progress-tracker/firebase",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Firestore rules, hosting page and rules tests (not part of the pnpm workspace)",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --only firestore --project demo-progress-tracker \"node --test test/\"",
+    "deploy": "firebase deploy --only firestore:rules,firestore:indexes,hosting --project progress-tracker-prod-apps"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.0",
+    "firebase": "^11.0.0",
+    "firebase-tools": "^14.0.0"
+  }
+}

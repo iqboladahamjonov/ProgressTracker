@@ -19,6 +19,7 @@ type Items = Record<string, unknown>;
 interface Meta {
   schemaVersion: number;
   settings: Doc['settings'];
+  tombstones?: Doc['tombstones'];
 }
 
 export interface ChromeStorageOptions {
@@ -30,7 +31,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export class ChromeStorageAdapter implements StorageAdapter {
   private mode: Mode = 'sync';
-  private statusText = 'Synced with Chrome';
+  private statusText = 'Synced with your browser';
   private current: Doc = emptyDoc();
   private written = new Map<string, string>(); // sync key -> JSON last written/read
   private pending: Doc | null = null;
@@ -61,7 +62,7 @@ export class ChromeStorageAdapter implements StorageAdapter {
         .filter(([k]) => k.startsWith(LOG))
         .map(([k, v]) => [k.slice(LOG.length), v]),
     );
-    return migrate({ schemaVersion: meta.schemaVersion, settings: meta.settings, bars, focusLog });
+    return migrate({ schemaVersion: meta.schemaVersion, settings: meta.settings, tombstones: meta.tombstones, bars, focusLog });
   }
 
   private async readLocal(): Promise<{ doc: Doc | null; mode: Mode }> {
@@ -78,10 +79,10 @@ export class ChromeStorageAdapter implements StorageAdapter {
     let doc: Doc | null;
     if (this.mode === 'local') {
       doc = local.doc;
-      this.statusText = 'Sync off: Chrome sync storage is full — saved on this device';
+      this.statusText = 'Browser sync is full — saved on this device';
     } else {
       doc = (await this.readSync()) ?? local.doc;
-      this.statusText = 'Synced with Chrome';
+      this.statusText = 'Synced with your browser';
     }
     this.current = doc ?? emptyDoc();
     return this.current;
@@ -119,7 +120,7 @@ export class ChromeStorageAdapter implements StorageAdapter {
     await chrome.storage.local.set({ [LOCAL_DOC]: doc });
     if (this.mode === 'local') return;
 
-    const next: Items = { [META]: { schemaVersion: doc.schemaVersion, settings: doc.settings } satisfies Meta };
+    const next: Items = { [META]: { schemaVersion: doc.schemaVersion, settings: doc.settings, tombstones: doc.tombstones } satisfies Meta };
     for (const bar of doc.bars) next[BAR + bar.key] = bar;
     for (const [key, days] of Object.entries(doc.focusLog)) if (Object.keys(days).length) next[LOG + key] = days;
     const changed: Items = {};
@@ -132,14 +133,14 @@ export class ChromeStorageAdapter implements StorageAdapter {
       if (removed.length) await chrome.storage.sync.remove(removed);
       for (const [k, v] of Object.entries(changed)) this.written.set(k, JSON.stringify(v));
       for (const k of removed) this.written.delete(k);
-      this.statusText = 'Synced with Chrome';
+      this.statusText = 'Synced with your browser';
     } catch (e) {
       const msg = errorText(e);
       if (/QUOTA_BYTES/.test(msg)) {
         // Sync is full: keep working on this device; data is already in local.
         this.mode = 'local';
         await chrome.storage.local.set({ [LOCAL_MODE]: 'local' });
-        this.statusText = 'Sync off: Chrome sync storage is full — saved on this device';
+        this.statusText = 'Browser sync is full — saved on this device';
       } else if (/MAX_WRITE_OPERATIONS|MAX_SUSTAINED/.test(msg)) {
         // Rate limited: saved locally; retry the sync write shortly.
         this.statusText = 'Sync paused (too many changes) — saved on this device, retrying';

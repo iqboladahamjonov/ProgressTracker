@@ -18,6 +18,8 @@ import {
   type Transition,
 } from '@progress-tracker/core';
 import { ChromeStorageAdapter } from './chromeStorage';
+import type { SyncRequest } from './sync/protocol';
+import { SyncSession } from './sync/session';
 
 /**
  * Background service worker. It never ticks: every value is computed from stored timestamps.
@@ -194,12 +196,49 @@ async function handlePomodoro(key: string) {
 
 /* ------------------------------------------------------------ events */
 
-chrome.runtime.onInstalled.addListener(() => void refresh());
-chrome.runtime.onStartup.addListener(() => void refresh());
-chrome.storage.onChanged.addListener(() => scheduleRefresh());
+/* ----------------------------------------------------- cross-device sync */
+
+const sync = new SyncSession(adapter);
+
+chrome.runtime.onMessage.addListener((msg: SyncRequest | { target?: string }, _sender, sendResponse) => {
+  if ((msg as { target?: string })?.target !== 'sync') return;
+  void sync.handle(msg as SyncRequest).then(sendResponse);
+  return true; // async response
+});
+
+// The sign-in landing page hands over the email link (only that origin may connect: externally_connectable).
+chrome.runtime.onMessageExternal.addListener((msg: { type?: string; link?: string }, sender, sendResponse) => {
+  if (!SyncSession.isTrustedSender(sender) || msg?.type !== 'signin-link' || typeof msg.link !== 'string') return;
+  void sync.finishSignIn(msg.link).then(
+    () => sendResponse({ ok: true }),
+    (e: unknown) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+  );
+  return true;
+});
+
+// Open views keep a port: sync every minute while one is open, every 15 minutes otherwise.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'view') return;
+  sync.viewOpened();
+  port.onDisconnect.addListener(() => sync.viewClosed());
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  void refresh();
+  void sync.onStartup();
+});
+chrome.runtime.onStartup.addListener(() => {
+  void refresh();
+  void sync.onStartup();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  scheduleRefresh();
+  sync.onLocalChange(Object.keys(changes), area);
+});
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   void (async () => {
+    if (alarm.name === 'sync') return sync.syncNow();
     if (alarm.name.startsWith(POMO)) {
       await handlePomodoro(alarm.name.slice(POMO.length));
       return refresh();

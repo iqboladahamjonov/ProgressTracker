@@ -8,6 +8,7 @@ import {
 } from '@progress-tracker/core';
 import { useEffect, useState } from 'preact/hooks';
 import type { Platform } from './platform';
+import { SyncSettings } from './SyncSettings';
 
 export function SettingsView({
   doc,
@@ -76,6 +77,7 @@ export function SettingsView({
           </select>
         </label>
       )}
+      {platform.sync && <SyncSettings client={platform.sync} />}
       {platform.getShortcuts && <Shortcuts platform={platform} />}
       <h3>Backup</h3>
       <p class="hint">Export your bars as JSON, or import an export (also accepts the original progress-timer format).</p>
@@ -174,8 +176,17 @@ export function HelpView() {
       <p>A red bar means the value is outside its range — past the goal, or before the start.</p>
       <h3>Sync and backup</h3>
       <p>
-        Bars sync between your signed-in Chrome browsers. If sync storage is full they are kept on this device only.
-        "Force Sync" re-reads and merges both copies. Use Settings → Export for a backup file.
+        By default, bars sync through your browser's own sync: between Chrome browsers signed in to the same Google
+        account, or between Edge browsers signed in to the same Microsoft account. If that storage is full they are kept on
+        this device only. "Force Sync" re-reads and merges the copies. Use Settings → Export for a backup file.
+      </p>
+      <h3>Sync across devices (optional)</h3>
+      <p>
+        Turn it on in Settings to share bars and focus history between Chrome, Edge and other computers. You sign in with
+        an emailed link and choose a sync passphrase. Everything is encrypted on your device before upload; the sync
+        service only stores your email address, encrypted data and timestamps. Keep your recovery key safe: without the
+        passphrase or the recovery key, nobody can read the synced copy — not even the developer. Data on your devices is
+        never deleted by sync settings.
       </p>
       <h3>About</h3>
       <p>

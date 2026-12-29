@@ -272,6 +272,6 @@ describe('focus ledger', () => {
   it('migrates v1 documents by adding an empty log', () => {
     const v1 = { schemaVersion: 1, bars: [{ type: 'counter', name: 'c', key: 'k' }] };
     expect(migrate(v1).focusLog).toEqual({});
-    expect(migrate(v1).schemaVersion).toBe(2);
+    expect(migrate(v1).schemaVersion).toBe(3);
   });
 });

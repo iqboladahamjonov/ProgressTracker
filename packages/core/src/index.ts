@@ -6,3 +6,5 @@ export * from './schema';
 export * from './storage';
 export * from './markdown';
 export * from './pomodoro';
+export * from './crypto';
+export * from './sync';

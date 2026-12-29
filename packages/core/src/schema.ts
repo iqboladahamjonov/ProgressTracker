@@ -13,11 +13,11 @@ import {
 import { normalizeOrder } from './reducers';
 import { BAR_TYPES, DEFAULT_SETTINGS, DEFAULT_STEPS, type Bar, type Doc, type FocusLog, type Settings } from './types';
 
-/** 1: rebuild. 2: adds Pomodoro bars and `focusLog`. */
-export const SCHEMA_VERSION = 2;
+/** 1: rebuild. 2: adds Pomodoro bars and `focusLog`. 3: adds deletion markers (`tombstones`). */
+export const SCHEMA_VERSION = 3;
 
 export function emptyDoc(): Doc {
-  return { schemaVersion: SCHEMA_VERSION, bars: [], settings: { ...DEFAULT_SETTINGS }, focusLog: {} };
+  return { schemaVersion: SCHEMA_VERSION, bars: [], settings: { ...DEFAULT_SETTINGS }, focusLog: {}, tombstones: {} };
 }
 
 export class SchemaError extends Error {
@@ -59,7 +59,7 @@ function migrateV0(raw: Json, now: number): Doc {
       progress: type === 'timer' && running ? progress : {},
     });
   });
-  return { schemaVersion: 1, bars, settings: { ...DEFAULT_SETTINGS }, focusLog: {} };
+  return { schemaVersion: 1, bars, settings: { ...DEFAULT_SETTINGS }, focusLog: {}, tombstones: {} };
 }
 
 const SOUND_IDS = new Set<string>([...SOUNDS.map((x) => x.id), 'none']);
@@ -160,6 +160,13 @@ function sanitizeBar(rb: unknown, i: number, now: number): Bar | null {
   };
 }
 
+function sanitizeTombstones(raw: unknown): Record<string, number> {
+  if (!isObj(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) if (k && typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = v;
+  return out;
+}
+
 function sanitizeSettings(raw: unknown): Settings {
   const s = isObj(raw) ? raw : {};
   return {
@@ -191,8 +198,11 @@ export function migrate(input: unknown, now: number = Date.now()): Doc {
     .map((b, i) => sanitizeBar(b, i, now))
     .filter((b): b is Bar => b !== null)
     .map((b) => (b.type === 'pomodoro' ? { ...b, running: b.pomodoro?.state.status === 'running' } : b));
-  const focusLog = sanitizeFocusLog(raw.focusLog, new Set(bars.filter((b) => b.type === 'pomodoro').map((b) => b.key)));
-  return { schemaVersion: SCHEMA_VERSION, bars: normalizeOrder(bars), settings: sanitizeSettings(raw.settings), focusLog };
+  // v2 → v3: deletion markers were added; older documents have none.
+  const tombstones = sanitizeTombstones(raw.tombstones);
+  const live = bars.filter((b) => !(b.key in tombstones) || b.updatedAt > tombstones[b.key]!);
+  const focusLog = sanitizeFocusLog(raw.focusLog, new Set(live.filter((b) => b.type === 'pomodoro').map((b) => b.key)));
+  return { schemaVersion: SCHEMA_VERSION, bars: normalizeOrder(live), settings: sanitizeSettings(raw.settings), focusLog, tombstones };
 }
 
 /** Parse exported JSON text. Throws SchemaError with a readable message. */

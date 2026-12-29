@@ -2,7 +2,8 @@ import {
   adjustPhase,
   advanceAll,
   configurePomodoro,
-  dropFocusLog,
+  clearMarker,
+  deleteBarWithMarker,
   emptyDoc,
   isTemporal,
   resetPomodoro,
@@ -24,7 +25,7 @@ import { BarCard } from './BarCard';
 import { BarEditor } from './BarEditor';
 import { PomodoroCard } from './PomodoroCard';
 import { StatsView } from './StatsView';
-import type { Platform } from './platform';
+import type { Platform, SyncStatus } from './platform';
 import { useNow } from './util';
 import { HelpView, SettingsView, TipsView } from './Views';
 
@@ -45,8 +46,18 @@ export function App({ adapter, platform }: AppProps) {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [page, setPage] = useState<Page>('bars');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [undo, setUndo] = useState<{ bar: Bar; index: number } | null>(null);
+  const [undo, setUndo] = useState<{ bar: Bar; index: number; log: Doc['focusLog'][string] | undefined } | null>(null);
   const [syncMsg, setSyncMsg] = useState('');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  useEffect(() => {
+    if (!platform.sync) return;
+    void platform.sync.getStatus().then(setSyncStatus);
+    return platform.sync.subscribe((s) => {
+      setSyncStatus(s);
+      setSyncMsg('');
+    });
+  }, [platform]);
+  const crossDevice = syncStatus?.phase === 'ready';
   const [loadError, setLoadError] = useState('');
   const dragFrom = useRef<number | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -98,24 +109,19 @@ export function App({ adapter, platform }: AppProps) {
   const pomo = (fn: (d: Doc, key: string, now: number) => PomodoroResult, key: string) => commit(fn(doc, key, Date.now()).doc);
 
   const remove = (bar: Bar, index: number) => {
-    setBars(bars.filter((b) => b.key !== bar.key));
-    setUndo({ bar, index });
+    // A deletion marker is recorded at once, so other copies (sync, Force Sync, merge imports)
+    // can't bring the bar back. Undo restores it as a newer edit, which beats the marker.
+    setUndo({ bar, index, log: doc.focusLog[bar.key] });
+    commit(deleteBarWithMarker(doc, bar.key, Date.now()));
     clearTimeout(undoTimer.current);
-    undoTimer.current = setTimeout(() => {
-      setUndo(null);
-      // The undo window has passed: drop the deleted bar's focus history too.
-      if (bar.type === 'pomodoro') {
-        void adapter.load().then((d) => {
-          if (!d.bars.some((b) => b.key === bar.key)) commit(dropFocusLog(d, bar.key));
-        });
-      }
-    }, 5000);
+    undoTimer.current = setTimeout(() => setUndo(null), 5000);
   };
   const restore = () => {
     if (!undo) return;
     const list = bars.filter((b) => b.key !== undo.bar.key);
-    list.splice(undo.index, 0, undo.bar);
-    setBars(list.map((b, i) => ({ ...b, order: i })));
+    list.splice(undo.index, 0, { ...undo.bar, updatedAt: Date.now() });
+    const restored = clearMarker({ ...doc, bars: list.map((b, i) => ({ ...b, order: i })) }, undo.bar.key);
+    commit(undo.log ? { ...restored, focusLog: { ...restored.focusLog, [undo.bar.key]: undo.log } } : restored);
     setUndo(null);
   };
 
@@ -125,6 +131,10 @@ export function App({ adapter, platform }: AppProps) {
       const { doc: merged, message } = await adapter.forceSync();
       setDoc(merged);
       setSyncMsg(message);
+      if (crossDevice) {
+        await platform.sync!.syncNow();
+        setSyncMsg('');
+      }
     } catch (e) {
       setSyncMsg(e instanceof Error ? e.message : 'Sync failed');
     }
@@ -300,10 +310,10 @@ export function App({ adapter, platform }: AppProps) {
 
       <footer class="footer">
         <button class="link" onClick={() => void forceSync()}>
-          Force Sync
+          {crossDevice ? 'Sync now' : 'Force Sync'}
         </button>
         <span class="sync" role="status" aria-live="polite">
-          {syncMsg || adapter.status()}
+          {syncMsg || (syncStatus && syncStatus.phase !== 'off' ? syncStatus.text : adapter.status())}
         </span>
         <a href="https://github.com/organisciak/progress-timer" target="_blank" rel="noopener noreferrer">
           Based on progress-timer by Peter Organisciak

@@ -39,8 +39,9 @@ Progress Tracker turns anything you're working toward into a progress bar you ca
 • Drag to reorder (or use the keyboard), undo delete, light and dark themes.
 
 **Your data stays yours**
-• Bars are stored in Chrome's own storage and sync between your signed-in Chrome browsers.
-• No account, no servers, no analytics, no tracking.
+• By default, bars are stored in your browser's own storage and sync through your browser account. No account, no server.
+• Optional **Sync across devices**: keep the same bars and focus history in Chrome, Edge and on other computers. You sign in with an emailed link; everything is end-to-end encrypted on your device with a passphrase only you know, so nobody else (including the developer) can read it. Stored in the EU.
+• No ads, no analytics, no tracking.
 • Export and import a JSON backup at any time. Also imports exports from the original open-source progress-timer.
 
 Progress Tracker is a modern rebuild of the open-source progress-timer by Peter Organisciak (MIT License). Users of the retired "Progress Bar Timer" Chrome App: that app's data can't be read by a new extension; recreate your bars or import a JSON export if you have one.
@@ -61,11 +62,19 @@ Progress Tracker lets the user create and view progress bars for counters, deadl
 
 **Keyboard commands** (`commands` key, not a permission): "Start / pause the Pomodoro timer" (Alt+Shift+O, Ctrl+Shift+O on macOS) and "Skip the current Pomodoro phase" (Alt+Shift+K, Ctrl+Shift+K on macOS). Users can change them at chrome://extensions/shortcuts.
 
-No host permissions. No remote code: all JavaScript is bundled in the package. No `eval`.
+| Optional host permissions: `https://firestore.googleapis.com/*`, `https://identitytoolkit.googleapis.com/*`, `https://securetoken.googleapis.com/*` | Requested only when the user turns on the optional "Sync across devices" in Settings, and removed when they sign out. Used to sign in with an emailed link (Firebase Authentication) and to store the user's end-to-end encrypted bars in their own Cloud Firestore records. Never requested otherwise. |
+| `externally_connectable` (`https://progress-tracker-prod-apps.web.app/*`) | Not a permission: lets the developer's own sign-in landing page hand the emailed sign-in link to the extension. Messages from any other site are blocked by the browser. |
+
+No required host permissions. No remote code: all JavaScript, including the Firebase SDK, is bundled in the package. No `eval`.
 
 ## Privacy tab answers
 
-- **Data collected:** none. (The developer does not collect or receive any user data.)
+- **Data collected (only if the user turns on the optional cross-device sync):**
+  - **Personally identifiable information:** the email address, for sign-in.
+  - **User content:** the user's bars, focus history and two settings. They're stored **end-to-end encrypted** and the developer can't read them.
+  - Nothing is collected from users who don't turn sync on.
+  - **Chrome Web Store:** tick "Personally identifiable information". For the encrypted user content, tick the category the dashboard offers for user-provided content, and describe it as end-to-end encrypted.
+  - **Edge Partner Center:** declare the same. The privacy policy URL is required.
 - **Certify:** not sold to third parties; not used for unrelated purposes; not used for creditworthiness/lending.
 - **Privacy policy URL:** https://github.com/iqboladahamjonov/ProgressTracker/blob/main/PRIVACY.md (covers Chrome and Edge).
 

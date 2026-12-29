@@ -24,11 +24,15 @@
 - **Notifications** when a timer reaches its goal, a due date arrives or a Pomodoro phase ends. The toolbar badge shows the minutes left.
 - **Side panel by default**, plus a popup (optional) and a full-page view.
 - Markdown notes, drag-to-reorder (or keyboard), undo delete, light and dark themes, focus stats.
-- **Private by design:** no account, no server, no analytics. Data lives in the browser's own extension storage and syncs between your devices through Chrome or Edge sync. JSON export/import is built in, and it also imports exports from the original progress-timer.
+- **Private by design:** no ads, no analytics. By default there's no account and no server: data lives in the browser's own extension storage and syncs through Chrome or Edge sync. JSON export/import is built in, and it also imports exports from the original progress-timer.
+- **Optional sync across devices** (Chrome ↔ Edge ↔ other computers). Sign in with an emailed link. Everything is end-to-end encrypted on your device with a sync passphrase (plus a recovery key) before it's stored in Firebase in the EU, so the server can't read your bars.
 
 ## Install
 
-Progress Tracker has been submitted to the Chrome Web Store and Microsoft Edge Add-ons and is under review. Until it's listed, build it from source and load it unpacked (below).
+- **Chrome:** [Chrome Web Store](https://chromewebstore.google.com/detail/progress-tracker/dmehnpaobpcgaombbpfnkljcfcchjkie)
+- **Edge:** [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/progress-tracker/kikpdgmgbcdkjeibplnpnpkjfegmenon)
+
+Or build it from source and load it unpacked (below).
 
 ## Build from source
 
@@ -70,6 +74,7 @@ apps/desktop      planned: Tauri app for macOS and Windows (notes only)
 openspec/         specifications (OpenSpec) describing the required behaviour, plus archived changes
 store/            store listing text, screenshots and promo images (Chrome and Edge)
 scripts/          icon generator and packaging script
+firebase/         Firestore rules (+ tests), sign-in landing page, setup guide for the sync backend
 ```
 
 ## How it works
@@ -85,14 +90,20 @@ scripts/          icon generator and packaging script
   Only the service worker saves phase changes, so each phase end gives exactly one notification and one sound. The sound plays from an offscreen document, because MV3 service workers can't play audio.
 - **Platform-independent core.** `packages/core` and `packages/ui` have no browser-extension dependencies. Mobile and desktop apps only need a storage adapter and a thin shell.
 
-Permissions used: `storage`, `alarms`, `notifications`, `sidePanel`, `offscreen`. No host permissions and no remote code. See [PRIVACY.md](PRIVACY.md).
+- **Cross-device sync** (opt-in):
+  - [packages/core/src/sync.ts](packages/core/src/sync.ts) splits the data into records (one per bar, one per focus history, and the settings), merges them, and uses deletion markers so deleted bars don't come back.
+  - [packages/core/src/crypto.ts](packages/core/src/crypto.ts) encrypts each record with AES-256-GCM, using a data key protected by PBKDF2 (the passphrase) and by a recovery key.
+  - The service worker ([apps/extension/src/sync/](apps/extension/src/sync/)) talks to Firebase Authentication (email link) and Cloud Firestore Lite, and pulls every minute while a view is open.
+  - The backend rules, the sign-in page and the setup guide are in [firebase/](firebase/SETUP.md).
+
+Permissions used: `storage`, `alarms`, `notifications`, `sidePanel`, `offscreen`. The sync service's host permissions are optional, requested only when you turn sync on. No remote code. See [PRIVACY.md](PRIVACY.md).
 
 ## Roadmap
 
-- Get listed on the Chrome Web Store and Microsoft Edge Add-ons (both under review).
 - Android and iOS app (Capacitor), with local notifications for each phase end.
 - macOS and Windows app (Tauri), with a tray / menu-bar countdown.
-- Possibly: sync between the extension and the mobile and desktop apps.
+- Google and Microsoft sign-in buttons for sync.
+- Reuse the same encrypted sync in the mobile and desktop apps.
 
 ## Contributing
 

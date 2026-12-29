@@ -1,6 +1,7 @@
 import '@progress-tracker/ui/styles.css';
 import { mount, type Platform } from '@progress-tracker/ui';
 import { ChromeStorageAdapter } from './chromeStorage';
+import { createSyncClient } from './sync/client';
 
 const isPopup = location.pathname.endsWith('popup.html');
 const view: Platform['view'] = isPopup
@@ -16,6 +17,7 @@ void chrome.windows.getCurrent().then((w) => (windowId = w.id));
 const platform: Platform = {
   view,
   supportsToolbarSetting: true,
+  sync: createSyncClient(),
   assetUrl: (path) => chrome.runtime.getURL(path),
   getShortcuts: async () =>
     (await chrome.commands.getAll())
