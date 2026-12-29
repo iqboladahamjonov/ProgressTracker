@@ -106,3 +106,9 @@ for (const size of SIZES) {
   writeFileSync(new URL(`icon-${size}.png`, OUT), png(size, render(size)));
   console.log(`icons/icon-${size}.png`);
 }
+
+// Store logo for the Microsoft Edge Add-ons listing (300×300 recommended). Not part of the package.
+const STORE = new URL('../store/promo/', import.meta.url);
+mkdirSync(STORE, { recursive: true });
+writeFileSync(new URL('store-logo-300x300.png', STORE), png(300, render(300)));
+console.log('store/promo/store-logo-300x300.png');

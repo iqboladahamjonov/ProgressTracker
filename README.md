@@ -1,11 +1,11 @@
 # Progress Tracker
 
-**Progress bars for counters, deadlines, timers and Pomodoro focus sessions — a Chrome extension that keeps everything you're working toward visible at a glance.**
+**Progress bars for counters, deadlines, timers and Pomodoro focus sessions — a browser extension for Chrome and Edge that keeps everything you're working toward visible at a glance.**
 
 <p align="center">
   <img src="store/screenshots/02-pomodoro-1280x800.png" alt="Full-page view: a Pomodoro bar in its second focus session with a segmented plan and a 3-day streak, a second Pomodoro bar ready to start, a word-count counter, a due-date bar and a timer fed by focus sessions" width="760">
   &nbsp;
-  <img src="store/screenshots/03-side-panel-dark-400x800.png" alt="The same bars in Chrome's side panel, dark theme" width="230">
+  <img src="store/screenshots/03-side-panel-dark-400x800.png" alt="The same bars in the browser's side panel, dark theme" width="230">
 </p>
 
 ## Features
@@ -19,16 +19,16 @@
   - Controls: start/pause, skip, ±1 minute and reset.
   - Optional auto-start for breaks and for focus sessions.
   - A choice of sound for the end of focus and the end of a break.
-  - Keyboard shortcuts (Alt+Shift+O to start/pause, Alt+Shift+K to skip; changeable in Chrome).
+  - Keyboard shortcuts (Alt+Shift+O to start/pause, Alt+Shift+K to skip; changeable in the browser).
   - Credit focus time to any number of your timer and counter bars.
 - **Notifications** when a timer reaches its goal, a due date arrives or a Pomodoro phase ends. The toolbar badge shows the minutes left.
 - **Side panel by default**, plus a popup (optional) and a full-page view.
 - Markdown notes, drag-to-reorder (or keyboard), undo delete, light and dark themes, focus stats.
-- **Private by design:** no account, no server, no analytics. Data lives in Chrome's own storage and syncs between your signed-in Chrome browsers. JSON export/import is built in, and it also imports exports from the original progress-timer.
+- **Private by design:** no account, no server, no analytics. Data lives in the browser's own extension storage and syncs between your devices through Chrome or Edge sync. JSON export/import is built in, and it also imports exports from the original progress-timer.
 
 ## Install
 
-The Chrome Web Store listing is on its way. Until then, build it from source and load it unpacked (below).
+Progress Tracker has been submitted to the Chrome Web Store and Microsoft Edge Add-ons and is under review. Until it's listed, build it from source and load it unpacked (below).
 
 ## Build from source
 
@@ -41,9 +41,9 @@ pnpm install
 pnpm build       # → apps/extension/dist
 ```
 
-Then load it in Chrome:
+Then load it in Chrome or Edge:
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
+1. Open `chrome://extensions` (Edge: `edge://extensions`) and turn on **Developer mode**.
 2. Click **Load unpacked** and choose `apps/extension/dist`.
 3. Click the Progress Tracker toolbar icon. The side panel opens; Settings → "Toolbar click opens" switches to a popup.
 
@@ -53,7 +53,7 @@ Other scripts:
 pnpm test        # unit tests: core logic (including the original project's ported specs) and storage
 pnpm typecheck
 pnpm lint
-pnpm zip         # → progress-tracker-<version>.zip for the Chrome Web Store
+pnpm zip         # → progress-tracker-<version>.zip for the Chrome Web Store and Edge Add-ons
 pnpm icons       # regenerate the icons (scripts/make-icons.mjs)
 pnpm --filter @progress-tracker/extension dev   # rebuild on change, then reload in chrome://extensions
 ```
@@ -64,18 +64,18 @@ pnpm --filter @progress-tracker/extension dev   # rebuild on change, then reload
 packages/core     framework-free logic: bar model, Pomodoro planner and state machine, formatting,
                   schema/migration, storage interface. Fully unit tested.
 packages/ui       Preact components and CSS (bar list, Pomodoro card, editor, settings, stats, help)
-apps/extension    Chrome MV3 shell: side panel, popup, full-page view, service worker, offscreen audio
+apps/extension    Manifest V3 extension (Chrome, Edge): side panel, popup, full-page view, service worker, offscreen audio
 apps/mobile       planned: Capacitor app for Android and iOS (notes only)
 apps/desktop      planned: Tauri app for macOS and Windows (notes only)
 openspec/         specifications (OpenSpec) describing the required behaviour, plus archived changes
-store/            Chrome Web Store listing text and screenshots
+store/            store listing text, screenshots and promo images (Chrome and Edge)
 scripts/          icon generator and packaging script
 ```
 
 ## How it works
 
 - **Timestamps, not ticks.** A running timer stores when it started; its value is always computed as `current + (now − start)`. It survives a closed panel, a suspended service worker or a browser restart, and never drifts.
-- **Storage.** Each bar is its own `chrome.storage.sync` item, with a full backup copy in `chrome.storage.local`. If Chrome's sync quota is full, the extension keeps working locally and says so. **Force Sync** re-reads both copies and merges them bar by bar, and the most recently edited copy wins.
+- **Storage.** Each bar is its own `chrome.storage.sync` item, with a full backup copy in `chrome.storage.local`. If the browser's sync quota is full, the extension keeps working locally and says so. **Force Sync** re-reads both copies and merges them bar by bar, and the most recently edited copy wins.
 - **Background.** The service worker schedules a `chrome.alarms` alarm for each timer, due date and Pomodoro phase end. It sends notifications and keeps the badge up to date.
 - **Pomodoro.** [packages/core/src/pomodoro.ts](packages/core/src/pomodoro.ts) contains three pure, tested pieces:
   - a planner that splits the rest of today's goal into focus blocks and breaks;
@@ -83,13 +83,13 @@ scripts/          icon generator and packaging script
   - a per-bar daily focus log.
 
   Only the service worker saves phase changes, so each phase end gives exactly one notification and one sound. The sound plays from an offscreen document, because MV3 service workers can't play audio.
-- **Platform-independent core.** `packages/core` and `packages/ui` have no Chrome dependencies. Mobile and desktop apps only need a storage adapter and a thin shell.
+- **Platform-independent core.** `packages/core` and `packages/ui` have no browser-extension dependencies. Mobile and desktop apps only need a storage adapter and a thin shell.
 
 Permissions used: `storage`, `alarms`, `notifications`, `sidePanel`, `offscreen`. No host permissions and no remote code. See [PRIVACY.md](PRIVACY.md).
 
 ## Roadmap
 
-- Publish on the Chrome Web Store.
+- Get listed on the Chrome Web Store and Microsoft Edge Add-ons (both under review).
 - Android and iOS app (Capacitor), with local notifications for each phase end.
 - macOS and Windows app (Tauri), with a tray / menu-bar countdown.
 - Possibly: sync between the extension and the mobile and desktop apps.
