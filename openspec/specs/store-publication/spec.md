@@ -11,11 +11,11 @@ The manifest `name` SHALL be "Progress Tracker". The project SHALL include origi
 - **THEN** every icon path in the manifest exists in `dist` at the declared size
 
 ### Requirement: Upload package
-`pnpm zip` SHALL produce a versioned zip of `apps/extension/dist` containing no source maps, tests or development files, ready to upload to the Chrome Web Store.
+`pnpm zip` SHALL produce a versioned zip of `apps/extension/dist` containing no source maps, tests or development files, ready to upload to the Chrome Web Store and Microsoft Edge Add-ons. The package SHALL include the repository's `LICENSE` file, which keeps the original author's copyright notice.
 
 #### Scenario: Zip contents
 - **WHEN** `pnpm zip` runs after `pnpm build`
-- **THEN** a file `progress-tracker-<version>.zip` exists with `manifest.json` at its root
+- **THEN** a file `progress-tracker-<version>.zip` exists with `manifest.json` and `LICENSE` at its root
 
 ### Requirement: Listing and privacy documents
 The repository SHALL contain:

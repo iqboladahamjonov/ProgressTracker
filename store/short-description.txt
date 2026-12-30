@@ -1,0 +1,1 @@
+Progress bars for counters, deadlines, timers and Pomodoro focus sessions. Hit daily goals — offline, private, synced.

@@ -41,7 +41,7 @@ Bars SHALL persist in `chrome.storage.sync`, one item per bar plus a metadata it
 - **THEN** the data is saved locally, nothing is lost, and a "sync off" notice is shown
 
 ### Requirement: Completion alerts while closed
-The service worker SHALL schedule a `chrome.alarms` alarm at the projected end time of every running timer and every clock bar, and SHALL show a notification when one is reached, if notifications are enabled. Alarms SHALL be rebuilt on install, on browser startup and on every storage change.
+The service worker SHALL schedule a `chrome.alarms` alarm at the projected end time of every running Goal timer and every clock bar, and SHALL show a notification when one is reached, if notifications are enabled. Simple timers have no end and SHALL get no alarm. Alarms SHALL be rebuilt on install, on browser startup and on every storage change.
 
 #### Scenario: Timer reaches its goal while closed
 - **WHEN** a 10-minute timer is started and the popup is closed
@@ -51,8 +51,12 @@ The service worker SHALL schedule a `chrome.alarms` alarm at the projected end t
 - **WHEN** a running timer is paused
 - **THEN** its pending alarm is cleared
 
+#### Scenario: Simple timer running
+- **WHEN** a Simple timer is running
+- **THEN** no completion alarm exists for it and no completion notification is ever shown
+
 ### Requirement: Action badge
-The action badge SHALL show the most recently used running Pomodoro bar if there is one; otherwise the first running timer in list order. For Pomodoro, the badge SHALL show minutes left in the current phase: red background during focus, green during breaks, "▶" when waiting. For timers it SHALL show remaining minutes, or "✓" when complete. It SHALL be empty when nothing is running.
+The action badge SHALL show the most recently used running Pomodoro bar if there is one; otherwise the first running timer in list order. For Pomodoro, the badge SHALL show minutes left in the current phase: red background during focus, green during breaks, "▶" when waiting. For Goal timers it SHALL show remaining minutes, or "✓" when complete. For Simple timers it SHALL show elapsed time: minutes below 100 minutes, then hours ("3h"), then days ("2d"). It SHALL be empty when nothing is running.
 
 #### Scenario: Focus phase badge
 - **WHEN** a Pomodoro focus phase has 12 min left
@@ -62,12 +66,24 @@ The action badge SHALL show the most recently used running Pomodoro bar if there
 - **WHEN** no timers or Pomodoro bars are running
 - **THEN** the badge text is empty
 
+#### Scenario: Simple timer badge
+- **WHEN** the only running bar is a Simple timer at 2 hours 10 minutes elapsed
+- **THEN** the badge reads "2h"
+
 ### Requirement: Phase alarms and notifications
-The service worker SHALL keep one alarm per running Pomodoro bar, set to the current phase's end. On firing it SHALL apply `advance()`, persist the result, show a notification describing the transition (for example "Focus done — 5 min break" or "Break over — Focus 3 of 5"), play the selected sound for that transition (unless "None"), and schedule the next alarm. When the plan finishes, it SHALL announce the total focus and the daily goal status.
+The service worker SHALL keep one alarm per running Pomodoro bar, set to the current phase's end. On firing it SHALL apply `advance()`, persist the result, and schedule the next alarm on every device. Only on the bar's controlling device (its `controlledBy` equals this device's id, or `controlledBy` is absent) SHALL it show a notification describing the transition (for example "Focus done — 5 min break" or "Break over — Focus 3 of 5") and play the selected sound for that transition (unless "None"). When the plan finishes, the controlling device SHALL announce the total focus and the daily goal status.
 
 #### Scenario: Closed popup transition
-- **WHEN** a focus phase ends while every extension view is closed
+- **WHEN** a focus phase ends while every extension view is closed on the controlling device
 - **THEN** a notification appears, the badge turns green, and the break starts if auto-start breaks is on
+
+#### Scenario: Two devices, one ring
+- **WHEN** the same Pomodoro bar is running in Chrome and in Edge with sync on, the user last pressed Start in Chrome, and a focus phase ends
+- **THEN** Chrome plays the focus-end sound and shows the notification, and Edge advances its copy and updates its badge without sound or notification
+
+#### Scenario: Stale copy after Skip
+- **WHEN** the user skips a break in Chrome and Edge has not yet pulled that change when the original break end passes
+- **THEN** Edge plays no sound and shows no notification for that break end
 
 ### Requirement: Offscreen audio
 Sound SHALL play through an offscreen document created on demand with reason `AUDIO_PLAYBACK` and closed after playback, because service workers can't play audio.
