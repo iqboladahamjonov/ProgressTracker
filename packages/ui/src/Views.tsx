@@ -166,11 +166,13 @@ export function HelpView() {
       </p>
       <h3>Pomodoro</h3>
       <p>
-        Set a daily focus goal (for example 2 hours) and the bar splits it into 25-minute focus sessions with 5-minute
-        breaks and a 15-minute long break after every fourth session (all adjustable). Only focus time counts toward the
-        goal; breaks and pauses don't. Each Pomodoro bar has its own goal, streak and history. The background moves to the
-        next phase, notifies you and plays the sound you picked even when the panel is closed. Use Skip to end a phase
-        early, ±1 to adjust it, and Reset to re-plan what's left of today's goal.
+        Set a session goal (for example 2 hours) and the bar splits it into 25-minute focus sessions with 5-minute breaks
+        and a 15-minute long break after every fourth session (all adjustable). The same goal is your daily goal: only
+        focus time counts toward it; breaks and pauses don't. Each Pomodoro bar has its own goal, streak and history. The
+        background moves to the next phase, notifies you and plays the sound you picked even when the panel is closed. Use
+        Skip to end a phase early, ±1 to adjust it, and Reset to start the whole session again (focus already done stays
+        counted). If you use Progress Tracker on several browsers or computers, sounds and notifications come from the one
+        where you last pressed a Pomodoro button.
       </p>
       <h3>Colours</h3>
       <p>A red bar means the value is outside its range — past the goal, or before the start.</p>

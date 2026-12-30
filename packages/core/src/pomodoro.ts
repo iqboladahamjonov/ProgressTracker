@@ -1,4 +1,4 @@
-import type { Bar, Doc, FocusLog } from './types';
+import type { Bar, DayEntry, Doc, FocusLog } from './types';
 
 /* ------------------------------------------------------------------ types */
 
@@ -68,6 +68,11 @@ export interface PomodoroData {
   state: PomodoroState;
   /** Last user interaction; keyboard commands act on the most recently used bar. */
   lastUsedAt: number;
+  /**
+   * Device id of the device the user last acted on this bar from. Only that device rings, notifies
+   * and records time-driven phase ends. Absent for bars saved by 1.1.0 (every device rings).
+   */
+  controlledBy?: string;
 }
 
 export type Transition =
@@ -170,8 +175,13 @@ function addDays(ms: number, days: number): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 12).getTime();
 }
 
+/** The oldest local date still kept in focus history (90 days including today). */
+export function oldestKeptDay(now: number): string {
+  return dayKey(addDays(now, -(DAY_KEEP - 1)));
+}
+
 function trim(days: FocusLog[string], now: number): FocusLog[string] {
-  const oldest = dayKey(addDays(now, -(DAY_KEEP - 1)));
+  const oldest = oldestKeptDay(now);
   return Object.fromEntries(Object.entries(days).filter(([k]) => k >= oldest));
 }
 
@@ -206,6 +216,77 @@ function stampGoal(log: FocusLog, barKey: string, now: number, goalMs: number): 
   return { ...log, [barKey]: days };
 }
 
+/* --------------------------------------------------- history per device */
+
+/** Target for the shared history written by 1.1.0 (`Doc.focusLog`). Device ids are never empty. */
+export const LEGACY_LOG = '';
+
+function getLog(doc: Doc, target: string): FocusLog {
+  return target === LEGACY_LOG ? doc.focusLog : (doc.deviceLogs[target] ?? {});
+}
+function setLog(doc: Doc, target: string, log: FocusLog): Doc {
+  return target === LEGACY_LOG ? { ...doc, focusLog: log } : { ...doc, deviceLogs: { ...doc.deviceLogs, [target]: log } };
+}
+
+/** Every day with history for a bar: the legacy entry plus each device's, added together. */
+export function barDays(doc: Doc, barKey: string): Record<string, DayEntry> {
+  const out: Record<string, DayEntry> = {};
+  const add = (days: Record<string, DayEntry> | undefined) => {
+    for (const [k, e] of Object.entries(days ?? {})) {
+      const m = out[k];
+      out[k] = m ? { focusMs: m.focusMs + e.focusMs, pomodoros: m.pomodoros + e.pomodoros, goalMs: Math.max(m.goalMs, e.goalMs) } : { ...e };
+    }
+  };
+  add(doc.focusLog[barKey]);
+  for (const log of Object.values(doc.deviceLogs)) add(log[barKey]);
+  return out;
+}
+
+/** One day's total for a bar (legacy plus every device). */
+export function dayEntry(doc: Doc, barKey: string, day: string): DayEntry | undefined {
+  return barDays(doc, barKey)[day];
+}
+
+/** Whether any history exists for a bar. */
+export function hasHistory(doc: Doc, barKey: string): boolean {
+  return barKey in doc.focusLog || Object.values(doc.deviceLogs).some((l) => barKey in l);
+}
+
+/** A bar's history in every part (legacy and per device), e.g. to restore it after Undo. */
+export interface BarHistory {
+  legacy?: Record<string, DayEntry>;
+  devices: Record<string, Record<string, DayEntry>>;
+}
+export function takeHistory(doc: Doc, barKey: string): BarHistory {
+  const devices: BarHistory['devices'] = {};
+  for (const [dev, log] of Object.entries(doc.deviceLogs)) if (log[barKey]) devices[dev] = log[barKey]!;
+  return { ...(doc.focusLog[barKey] ? { legacy: doc.focusLog[barKey] } : {}), devices };
+}
+export function putHistory(doc: Doc, barKey: string, h: BarHistory): Doc {
+  const focusLog = h.legacy ? { ...doc.focusLog, [barKey]: h.legacy } : doc.focusLog;
+  const deviceLogs = { ...doc.deviceLogs };
+  for (const [dev, days] of Object.entries(h.devices)) deviceLogs[dev] = { ...(deviceLogs[dev] ?? {}), [barKey]: days };
+  return { ...doc, focusLog, deviceLogs };
+}
+
+/** Remove a bar's history from every part. */
+export function dropFocusLog(doc: Doc, key: string): Doc {
+  if (!hasHistory(doc, key)) return doc;
+  const focusLog = { ...doc.focusLog };
+  delete focusLog[key];
+  const deviceLogs: Doc['deviceLogs'] = {};
+  for (const [dev, log] of Object.entries(doc.deviceLogs)) {
+    if (!(key in log)) {
+      deviceLogs[dev] = log;
+      continue;
+    }
+    const rest = { ...log };
+    delete rest[key];
+    if (Object.keys(rest).length) deviceLogs[dev] = rest;
+  }
+  return { ...doc, focusLog, deviceLogs };
+}
+
 /* --------------------------------------------------------- state machine */
 
 export function phaseElapsed(st: PomodoroState, now: number): number {
@@ -227,23 +308,45 @@ export function phaseEndsAt(st: PomodoroState): number | null {
 
 /** Focus credited today for a bar, plus the in-progress part of a running focus phase. */
 export function todayFocusMs(doc: Doc, barKey: string, now: number): number {
-  const logged = doc.focusLog[barKey]?.[dayKey(now)]?.focusMs ?? 0;
+  const logged = dayEntry(doc, barKey, dayKey(now))?.focusMs ?? 0;
   const bar = doc.bars.find((b) => b.key === barKey);
   const st = bar?.pomodoro?.state;
   if (!st || st.status !== 'running' || st.phaseStartedAt === null || currentSegment(st)?.kind !== 'focus') return logged;
   return logged + Math.max(0, now - Math.max(st.phaseStartedAt, startOfDay(now)));
 }
 
-type Ctx = { doc: Doc; bar: Bar; data: PomodoroData; transitions: Transition[] };
+/** `dev`: this device's id; absent in tests and tools, which then use the legacy history. */
+type Ctx = { doc: Doc; bar: Bar; data: PomodoroData; transitions: Transition[]; dev?: string };
 
-function getCtx(doc: Doc, key: string): Ctx | null {
+function getCtx(doc: Doc, key: string, dev?: string): Ctx | null {
   const bar = doc.bars.find((b) => b.key === key);
   if (!bar || bar.type !== 'pomodoro' || !bar.pomodoro) return null;
-  return { doc, bar, data: bar.pomodoro, transitions: [] };
+  return { doc, bar, data: bar.pomodoro, transitions: [], ...(dev ? { dev } : {}) };
 }
 
+/**
+ * Where focus is recorded. A user action records on the acting device (which becomes the
+ * controller). A phase that ends by time is recorded only by the controlling device, so two
+ * devices advancing the same session never both count it; bars without a controller (1.1.0
+ * data) keep using the shared legacy history, which merges by the larger value.
+ */
+function userTarget(ctx: Ctx): string {
+  return ctx.dev ?? LEGACY_LOG;
+}
+function timeTarget(ctx: Ctx): string | null {
+  const c = ctx.data.controlledBy;
+  if (!ctx.dev || !c) return LEGACY_LOG;
+  return c === ctx.dev ? ctx.dev : null;
+}
+
+/** Save state; a user action (`now` set) also records this device as the controller. */
 function put(ctx: Ctx, state: PomodoroState, now: number | null, extra: Partial<Doc> = {}): Doc {
-  const data: PomodoroData = { ...ctx.data, state, lastUsedAt: now ?? ctx.data.lastUsedAt };
+  const data: PomodoroData = {
+    ...ctx.data,
+    state,
+    lastUsedAt: now ?? ctx.data.lastUsedAt,
+    ...(now !== null && ctx.dev ? { controlledBy: ctx.dev } : {}),
+  };
   const bars = (extra.bars ?? ctx.doc.bars).map((b) =>
     b.key === ctx.bar.key ? { ...b, pomodoro: data, running: state.status === 'running', updatedAt: now ?? b.updatedAt } : b,
   );
@@ -262,19 +365,17 @@ function creditLinked(bars: Bar[], linkedKeys: readonly string[], ms: number, bl
   });
 }
 
-/** Credit the current run (if it is focus) up to `until`, returning updated log and bars. */
-function creditRun(ctx: Ctx, st: PomodoroState, until: number, completedBlock: boolean) {
-  let log = ctx.doc.focusLog;
-  let bars = ctx.doc.bars;
+/** Credit the current run (if it is focus) up to `until` into `target`; null records nothing. */
+function creditRun(ctx: Ctx, st: PomodoroState, until: number, completedBlock: boolean, target: string | null): Doc {
   const seg = currentSegment(st);
-  if (seg?.kind === 'focus') {
-    const goalMs = ctx.data.config.dailyGoalMinutes * MIN;
-    const runMs = st.status === 'running' && st.phaseStartedAt !== null ? Math.max(0, until - st.phaseStartedAt) : 0;
-    if (runMs > 0) log = creditFocus(log, ctx.bar.key, st.phaseStartedAt!, until, goalMs);
-    if (completedBlock) log = countPomodoro(log, ctx.bar.key, until, goalMs);
-    bars = creditLinked(bars, ctx.data.config.linkedBarKeys, runMs, completedBlock ? 1 : 0, until);
-  }
-  return { log, bars };
+  if (target === null || seg?.kind !== 'focus') return ctx.doc;
+  const goalMs = ctx.data.config.dailyGoalMinutes * MIN;
+  const runMs = st.status === 'running' && st.phaseStartedAt !== null ? Math.max(0, until - st.phaseStartedAt) : 0;
+  let log = getLog(ctx.doc, target);
+  if (runMs > 0) log = creditFocus(log, ctx.bar.key, st.phaseStartedAt!, until, goalMs);
+  if (completedBlock) log = countPomodoro(log, ctx.bar.key, until, goalMs);
+  const doc = setLog(ctx.doc, target, log);
+  return { ...doc, bars: creditLinked(doc.bars, ctx.data.config.linkedBarKeys, runMs, completedBlock ? 1 : 0, until) };
 }
 
 /** Move to the next segment at time `at`, applying auto-start rules. */
@@ -290,15 +391,15 @@ function advanceCtx(ctx: Ctx, now: number): Ctx {
   let st = ctx.data.state;
   const cfg = ctx.data.config;
   const goalMs = cfg.dailyGoalMinutes * MIN;
-  const before = ctx.doc.focusLog[ctx.bar.key]?.[dayKey(now)]?.focusMs ?? 0;
+  const target = timeTarget(ctx);
+  const before = dayEntry(ctx.doc, ctx.bar.key, dayKey(now))?.focusMs ?? 0;
   let doc = ctx.doc;
   const transitions: Transition[] = [];
   for (let guard = 0; guard < 1000 && st.status === 'running'; guard++) {
     const end = phaseEndsAt(st);
     const seg = currentSegment(st);
     if (end === null || !seg || now < end) break;
-    const credited = creditRun({ ...ctx, doc }, st, end, true);
-    doc = { ...doc, focusLog: credited.log, bars: credited.bars };
+    doc = creditRun({ ...ctx, doc }, st, end, true, target);
     if (seg.kind === 'focus') st = { ...st, completedFocusMs: st.completedFocusMs + seg.ms };
     const next = nextPhase(cfg, st, end);
     transitions.push({
@@ -315,7 +416,7 @@ function advanceCtx(ctx: Ctx, now: number): Ctx {
     }
     st = next;
   }
-  const after = doc.focusLog[ctx.bar.key]?.[dayKey(now)]?.focusMs ?? 0;
+  const after = dayEntry(doc, ctx.bar.key, dayKey(now))?.focusMs ?? 0;
   if (goalMs > 0 && before < goalMs && after >= goalMs) {
     transitions.push({ type: 'goal-met', barKey: ctx.bar.key, day: dayKey(now), at: now });
   }
@@ -330,20 +431,20 @@ export interface PomodoroResult {
 }
 
 /** Catch up a bar over any number of phases that ended by `now`. Pure. */
-export function advancePomodoro(doc: Doc, key: string, now: number): PomodoroResult {
-  const ctx = getCtx(doc, key);
+export function advancePomodoro(doc: Doc, key: string, now: number, dev?: string): PomodoroResult {
+  const ctx = getCtx(doc, key, dev);
   if (!ctx) return { doc, transitions: [] };
   const out = advanceCtx(ctx, now);
   return { doc: out.doc, transitions: out.transitions };
 }
 
 /** Advance every Pomodoro bar. */
-export function advanceAll(doc: Doc, now: number): PomodoroResult {
+export function advanceAll(doc: Doc, now: number, dev?: string): PomodoroResult {
   let d = doc;
   const transitions: Transition[] = [];
   for (const b of doc.bars) {
     if (b.type !== 'pomodoro') continue;
-    const r = advancePomodoro(d, b.key, now);
+    const r = advancePomodoro(d, b.key, now, dev);
     d = r.doc;
     transitions.push(...r.transitions);
   }
@@ -351,85 +452,72 @@ export function advanceAll(doc: Doc, now: number): PomodoroResult {
 }
 
 /** Run `op` on a bar after catching it up to `now`. */
-function act(doc: Doc, key: string, now: number, op: (ctx: Ctx) => Doc): PomodoroResult {
-  const ctx0 = getCtx(doc, key);
+function act(doc: Doc, key: string, now: number, dev: string | undefined, op: (ctx: Ctx) => Doc): PomodoroResult {
+  const ctx0 = getCtx(doc, key, dev);
   if (!ctx0) return { doc, transitions: [] };
   const ctx = advanceCtx(ctx0, now);
-  const fresh = getCtx(ctx.doc, key)!;
+  const fresh = getCtx(ctx.doc, key, dev)!;
   return { doc: op(fresh), transitions: ctx.transitions };
 }
 
-function remainingGoalMin(doc: Doc, key: string, cfg: PomodoroConfig, now: number): number {
-  return Math.round((cfg.dailyGoalMinutes * MIN - todayFocusMs(doc, key, now)) / MIN);
+/** A fresh, idle plan for the bar's whole session goal. */
+function idlePlan(cfg: PomodoroConfig): PomodoroState {
+  return { plan: plan(cfg.dailyGoalMinutes, cfg), index: 0, status: 'idle', phaseStartedAt: null, pausedElapsedMs: 0, completedFocusMs: 0 };
 }
 
-export function startPomodoro(doc: Doc, key: string, now: number): PomodoroResult {
-  return act(doc, key, now, (ctx) => {
+export function startPomodoro(doc: Doc, key: string, now: number, dev?: string): PomodoroResult {
+  return act(doc, key, now, dev, (ctx) => {
     const st = ctx.data.state;
     const cfg = ctx.data.config;
     if (st.status === 'running') return put(ctx, st, now);
     if (st.status === 'paused' || st.status === 'waiting') {
       return put(ctx, { ...st, status: 'running', phaseStartedAt: now }, now);
     }
-    // idle or complete: plan the rest of today's goal, or one extra block when already met.
-    const rem = remainingGoalMin(ctx.doc, ctx.bar.key, cfg, now);
-    const segments = rem > 0 ? plan(rem, cfg) : plan(cfg.focusMin, cfg);
-    const focusLog = stampGoal(ctx.doc.focusLog, ctx.bar.key, now, cfg.dailyGoalMinutes * MIN);
-    return put(
-      { ...ctx, doc: { ...ctx.doc, focusLog } },
-      { plan: segments, index: 0, status: 'running', phaseStartedAt: now, pausedElapsedMs: 0, completedFocusMs: 0 },
-      now,
-    );
+    // idle or complete: a new session always covers the whole goal, whatever was done today.
+    const target = userTarget(ctx);
+    const withGoal = setLog(ctx.doc, target, stampGoal(getLog(ctx.doc, target), ctx.bar.key, now, cfg.dailyGoalMinutes * MIN));
+    return put({ ...ctx, doc: withGoal }, { ...idlePlan(cfg), status: 'running', phaseStartedAt: now }, now);
   });
 }
 
-export function pausePomodoro(doc: Doc, key: string, now: number): PomodoroResult {
-  return act(doc, key, now, (ctx) => {
+export function pausePomodoro(doc: Doc, key: string, now: number, dev?: string): PomodoroResult {
+  return act(doc, key, now, dev, (ctx) => {
     const st = ctx.data.state;
     if (st.status !== 'running') return ctx.doc;
-    const { log, bars } = creditRun(ctx, st, now, false);
+    const credited = creditRun(ctx, st, now, false, userTarget(ctx));
     const next: PomodoroState = { ...st, status: 'paused', phaseStartedAt: null, pausedElapsedMs: phaseElapsed(st, now) };
-    return put({ ...ctx, doc: { ...ctx.doc, focusLog: log, bars } }, next, now);
+    return put({ ...ctx, doc: credited }, next, now);
   });
 }
 
-export function togglePomodoro(doc: Doc, key: string, now: number): PomodoroResult {
-  const st = advancePomodoro(doc, key, now).doc.bars.find((b) => b.key === key)?.pomodoro?.state;
-  return st?.status === 'running' ? pausePomodoro(doc, key, now) : startPomodoro(doc, key, now);
+export function togglePomodoro(doc: Doc, key: string, now: number, dev?: string): PomodoroResult {
+  const st = advancePomodoro(doc, key, now, dev).doc.bars.find((b) => b.key === key)?.pomodoro?.state;
+  return st?.status === 'running' ? pausePomodoro(doc, key, now, dev) : startPomodoro(doc, key, now, dev);
 }
 
 /** End the current phase now; partial focus is credited. */
-export function skipPhase(doc: Doc, key: string, now: number): PomodoroResult {
-  return act(doc, key, now, (ctx) => {
+export function skipPhase(doc: Doc, key: string, now: number, dev?: string): PomodoroResult {
+  return act(doc, key, now, dev, (ctx) => {
     const st = ctx.data.state;
     if (st.status === 'idle' || st.status === 'complete') return ctx.doc;
     const seg = currentSegment(st);
-    const { log, bars } = creditRun(ctx, st, now, false);
+    const credited = creditRun(ctx, st, now, false, userTarget(ctx));
     const done = seg?.kind === 'focus' ? { ...st, completedFocusMs: st.completedFocusMs + phaseElapsed(st, now) } : st;
-    return put({ ...ctx, doc: { ...ctx.doc, focusLog: log, bars } }, nextPhase(ctx.data.config, done, now), now);
+    return put({ ...ctx, doc: credited }, nextPhase(ctx.data.config, done, now), now);
   });
 }
 
-/** Discard the plan and rebuild it from today's remaining goal; credited focus is kept. */
-export function resetPomodoro(doc: Doc, key: string, now: number): PomodoroResult {
-  return act(doc, key, now, (ctx) => {
-    const st = ctx.data.state;
-    const { log, bars } = creditRun(ctx, st, now, false);
-    const credited = { ...ctx.doc, focusLog: log, bars };
-    const cfg = ctx.data.config;
-    const idle: PomodoroState = { ...st, status: 'idle', phaseStartedAt: null };
-    const rem = remainingGoalMin({ ...credited, bars: credited.bars.map((b) => (b.key === key ? { ...b, pomodoro: { ...ctx.data, state: idle } } : b)) }, key, cfg, now);
-    return put(
-      { ...ctx, doc: credited },
-      { plan: plan(Math.max(0, rem), cfg), index: 0, status: 'idle', phaseStartedAt: null, pausedElapsedMs: 0, completedFocusMs: 0 },
-      now,
-    );
+/** Discard the plan and rebuild the whole session; credited focus is kept. */
+export function resetPomodoro(doc: Doc, key: string, now: number, dev?: string): PomodoroResult {
+  return act(doc, key, now, dev, (ctx) => {
+    const credited = creditRun(ctx, ctx.data.state, now, false, userTarget(ctx));
+    return put({ ...ctx, doc: credited }, idlePlan(ctx.data.config), now);
   });
 }
 
 /** Lengthen or shorten the current phase, never below the time already spent in it. */
-export function adjustPhase(doc: Doc, key: string, deltaMin: number, now: number): PomodoroResult {
-  return act(doc, key, now, (ctx) => {
+export function adjustPhase(doc: Doc, key: string, deltaMin: number, now: number, dev?: string): PomodoroResult {
+  return act(doc, key, now, dev, (ctx) => {
     const st = ctx.data.state;
     const seg = currentSegment(st);
     if (!seg || st.status === 'complete') return ctx.doc;
@@ -440,27 +528,32 @@ export function adjustPhase(doc: Doc, key: string, deltaMin: number, now: number
 }
 
 /**
- * Change the bar's configuration. An idle/complete plan is rebuilt; during a session the
- * current phase is kept and the rest of the plan is rebuilt for the remaining goal.
+ * Change the bar's configuration. An idle/complete plan is rebuilt for the whole session; during a
+ * session the current phase is kept and the rest is rebuilt so the session's focus adds up to the
+ * goal (focus from earlier sessions today does not count).
  */
-export function configurePomodoro(doc: Doc, key: string, config: PomodoroConfig, now: number): PomodoroResult {
-  return act(doc, key, now, (ctx) => {
+export function configurePomodoro(doc: Doc, key: string, config: PomodoroConfig, now: number, dev?: string): PomodoroResult {
+  return act(doc, key, now, dev, (ctx) => {
     const st = ctx.data.state;
-    const withCfg: Ctx = { ...ctx, data: { ...ctx.data, config } };
-    const focusLog = stampGoal(ctx.doc.focusLog, key, now, config.dailyGoalMinutes * MIN);
-    const c2: Ctx = { ...withCfg, doc: { ...ctx.doc, focusLog } };
-    if (st.status === 'idle' || st.status === 'complete') {
-      const rem = remainingGoalMin(c2.doc, key, config, now);
-      return put(c2, { plan: plan(Math.max(0, rem), config), index: 0, status: 'idle', phaseStartedAt: null, pausedElapsedMs: 0, completedFocusMs: 0 }, now);
-    }
+    const target = userTarget(ctx);
+    const withGoal = setLog(ctx.doc, target, stampGoal(getLog(ctx.doc, target), key, now, config.dailyGoalMinutes * MIN));
+    const c2: Ctx = { ...ctx, data: { ...ctx.data, config }, doc: withGoal };
+    if (st.status === 'idle' || st.status === 'complete') return put(c2, idlePlan(config), now);
     const seg = currentSegment(st)!;
     const keep = st.plan.slice(0, st.index + 1);
     const priorBlocks = keep.filter((s) => s.kind === 'focus').length;
-    const curFocusLeft = seg.kind === 'focus' ? Math.max(0, seg.ms - phaseElapsed(st, now)) : 0;
-    const remMin = Math.round((config.dailyGoalMinutes * MIN - todayFocusMs(c2.doc, key, now) - curFocusLeft) / MIN);
+    const remMin = Math.round((config.dailyGoalMinutes * MIN - st.completedFocusMs - (seg.kind === 'focus' ? seg.ms : 0)) / MIN);
     const tail = plan(Math.max(0, remMin), config, priorBlocks, seg.kind === 'focus');
     return put(c2, { ...st, plan: [...keep, ...tail] }, now);
   });
+}
+
+/** Whether this device should play the sound and show the notification for a bar's phase change. */
+export function shouldRing(bar: Bar, dev: string, now: number): boolean {
+  const p = bar.pomodoro;
+  if (!p?.controlledBy || p.controlledBy === dev) return true;
+  // The controller has been silent for a day (e.g. its profile was reset): ring everywhere again.
+  return now - p.lastUsedAt > 24 * 3600_000;
 }
 
 /** The most recently used Pomodoro bar (target of keyboard commands). */
@@ -487,7 +580,7 @@ export interface BarStats {
 export function barStats(doc: Doc, key: string, now: number): BarStats {
   const bar = doc.bars.find((b) => b.key === key);
   const goalMs = (bar?.pomodoro?.config.dailyGoalMinutes ?? 0) * MIN;
-  const days = doc.focusLog[key] ?? {};
+  const days = barDays(doc, key);
   const today = dayKey(now);
   const todayMs = todayFocusMs(doc, key, now);
   const met = (k: string) => {
@@ -528,14 +621,6 @@ export function allBarsFocus(doc: Doc, now: number): { todayMs: number; last7Ms:
   return { todayMs, last7Ms };
 }
 
-/** Remove a deleted bar's history. */
-export function dropFocusLog(doc: Doc, key: string): Doc {
-  if (!(key in doc.focusLog)) return doc;
-  const focusLog = { ...doc.focusLog };
-  delete focusLog[key];
-  return { ...doc, focusLog };
-}
-
 export function mergeFocusLogs(a: FocusLog, b: FocusLog): FocusLog {
   const out: FocusLog = { ...a };
   for (const [key, days] of Object.entries(b)) {
@@ -549,4 +634,22 @@ export function mergeFocusLogs(a: FocusLog, b: FocusLog): FocusLog {
     out[key] = mine;
   }
   return out;
+}
+
+/** Merge per-device histories. Each part has one writer, so keeping the larger values is exact. */
+export function mergeDeviceLogs(a: Doc['deviceLogs'], b: Doc['deviceLogs']): Doc['deviceLogs'] {
+  const out = { ...a };
+  for (const [dev, log] of Object.entries(b)) out[dev] = mergeFocusLogs(out[dev] ?? {}, log);
+  return out;
+}
+
+/** Keep only the given bars' history (legacy and per device); drops device parts left empty. */
+export function keepHistoryFor(doc: Doc, live: ReadonlySet<string>): Pick<Doc, 'focusLog' | 'deviceLogs'> {
+  const only = (log: FocusLog) => Object.fromEntries(Object.entries(log).filter(([k]) => live.has(k)));
+  const deviceLogs: Doc['deviceLogs'] = {};
+  for (const [dev, log] of Object.entries(doc.deviceLogs)) {
+    const kept = only(log);
+    if (Object.keys(kept).length) deviceLogs[dev] = kept;
+  }
+  return { focusLog: only(doc.focusLog), deviceLogs };
 }

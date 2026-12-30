@@ -59,6 +59,11 @@ export interface Platform {
   getShortcuts?: () => Promise<Array<{ name: string; description: string; shortcut: string }>>;
   /** Open the platform's shortcut settings (extension: chrome://extensions/shortcuts). */
   openShortcuts?: () => void;
+  /**
+   * This device's id (stored locally, never synced). Pomodoro actions record it so that only the
+   * device in use rings, and focus history is kept per device. Absent: shared history only.
+   */
+  deviceId?: string;
   /** Optional cross-device sync (absent on platforms without it). */
   sync?: SyncClient;
 }

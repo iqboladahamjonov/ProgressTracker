@@ -199,8 +199,14 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
         <>
           <div class="row">
             <label>
-              Daily goal (min)
-              <input type="number" min={1} value={pc.dailyGoalMinutes} onInput={numP('dailyGoalMinutes')} />
+              Session goal (min)
+              <input
+                type="number"
+                min={1}
+                value={pc.dailyGoalMinutes}
+                onInput={numP('dailyGoalMinutes')}
+                aria-describedby="session-goal-hint"
+              />
             </label>
             <label>
               Focus (min)
@@ -219,6 +225,9 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
               <input type="number" min={1} value={pc.longBreakEvery} onInput={numP('longBreakEvery')} />
             </label>
           </div>
+          <p class="hint" id="session-goal-hint">
+            Each session plans this much focus. It is also the daily goal.
+          </p>
           <p class="hint">
             Plan for the full goal: {hm(preview.focusMs)} focus in {preview.focusBlocks} session(s), {hm(preview.totalMs)} including breaks.
           </p>

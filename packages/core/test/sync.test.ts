@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createAccountKeys,
   createBar,
+  dayEntry,
   changePassphrase,
   deleteBarWithMarker,
   emptyDoc,
@@ -145,6 +146,39 @@ describe('sync engine', () => {
     await sync(b, keys, backend, T0 + 1);
     await sync(a, keys, backend, T0 + 2);
     for (const d of [a, b]) expect(d.doc.focusLog[p.key]![day]).toMatchObject({ focusMs: 50 * MIN, pomodoros: 2 });
+  });
+
+  it('per-device history: 50 min on laptop A and 30 on laptop B the same day show 80 on both', async () => {
+    const { backend, keys } = await setup();
+    const p = createBar({ type: 'pomodoro', name: 'Deep work' }, T0, 0);
+    const day = '2027-01-15';
+    const entry = (focusMs: number) => ({ [p.key]: { [day]: { focusMs, pomodoros: 1, goalMs: 120 * MIN } } });
+    const a = device({ ...emptyDoc(), bars: [p], deviceLogs: { aaaaaaaaaaaa: entry(50 * MIN) } });
+    const b = device({ ...emptyDoc(), bars: [p], deviceLogs: { bbbbbbbbbbbb: entry(30 * MIN) } });
+    await sync(a, keys, backend, T0);
+    await sync(b, keys, backend, T0 + 1);
+    await sync(a, keys, backend, T0 + 2);
+    for (const d of [a, b]) expect(dayEntry(d.doc, p.key, day)).toMatchObject({ focusMs: 80 * MIN, pomodoros: 2 });
+    expect((await sync(a, keys, backend, T0 + 3)).pushed).toBe(0);
+    expect((await sync(b, keys, backend, T0 + 4)).pushed).toBe(0);
+    for (const d of [a, b]) expect(dayEntry(d.doc, p.key, day)?.focusMs).toBe(80 * MIN);
+  });
+
+  it('deleting a bar also deletes every device history record for it', async () => {
+    const { backend, keys } = await setup();
+    const p = createBar({ type: 'pomodoro', name: 'Deep work' }, T0, 0);
+    const entry = { [p.key]: { '2027-01-15': { focusMs: MIN, pomodoros: 0, goalMs: MIN } } };
+    const a = device({ ...emptyDoc(), bars: [p], deviceLogs: { aaaaaaaaaaaa: entry } });
+    const b = device({ ...emptyDoc(), bars: [p], deviceLogs: { bbbbbbbbbbbb: entry } });
+    await sync(a, keys, backend, T0);
+    await sync(b, keys, backend, T0 + 1);
+    await sync(a, keys, backend, T0 + 2);
+    a.doc = deleteBarWithMarker(a.doc, p.key, T0 + 100);
+    await sync(a, keys, backend, T0 + 101);
+    await sync(b, keys, backend, T0 + 102);
+    expect(b.doc.deviceLogs).toEqual({});
+    const live = [...backend.records.values()].filter((r) => !r.deleted);
+    expect(live).toHaveLength(1); // only the settings record
   });
 
   it('theme syncs but the toolbar-click choice stays per browser', async () => {

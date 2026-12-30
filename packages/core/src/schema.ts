@@ -2,6 +2,7 @@ import { createBar, newKey } from './bar';
 import {
   DEFAULT_POMODORO_CONFIG,
   newPomodoroData,
+  oldestKeptDay,
   plan,
   SOUNDS,
   type PomodoroConfig,
@@ -17,7 +18,7 @@ import { BAR_TYPES, DEFAULT_SETTINGS, DEFAULT_STEPS, type Bar, type Doc, type Fo
 export const SCHEMA_VERSION = 3;
 
 export function emptyDoc(): Doc {
-  return { schemaVersion: SCHEMA_VERSION, bars: [], settings: { ...DEFAULT_SETTINGS }, focusLog: {}, tombstones: {} };
+  return { schemaVersion: SCHEMA_VERSION, bars: [], settings: { ...DEFAULT_SETTINGS }, focusLog: {}, deviceLogs: {}, tombstones: {} };
 }
 
 export class SchemaError extends Error {
@@ -59,7 +60,7 @@ function migrateV0(raw: Json, now: number): Doc {
       progress: type === 'timer' && running ? progress : {},
     });
   });
-  return { schemaVersion: 1, bars, settings: { ...DEFAULT_SETTINGS }, focusLog: {}, tombstones: {} };
+  return { schemaVersion: 1, bars, settings: { ...DEFAULT_SETTINGS }, focusLog: {}, deviceLogs: {}, tombstones: {} };
 }
 
 const SOUND_IDS = new Set<string>([...SOUNDS.map((x) => x.id), 'none']);
@@ -112,17 +113,20 @@ function sanitizePomodoro(raw: unknown, now: number): PomodoroData {
       completedFocusMs: Math.max(0, num(st.completedFocusMs, 0)),
     },
     lastUsedAt: num(r.lastUsedAt, 0),
+    ...(typeof r.controlledBy === 'string' && r.controlledBy.length > 0 && r.controlledBy.length <= 64 ? { controlledBy: r.controlledBy } : {}),
   };
 }
 
-function sanitizeFocusLog(raw: unknown, keys: Set<string>): FocusLog {
+/** Valid entries of live Pomodoro bars only, without days older than the 90 kept. */
+function sanitizeFocusLog(raw: unknown, keys: Set<string>, now: number): FocusLog {
   if (!isObj(raw)) return {};
+  const oldest = oldestKeptDay(now);
   const out: FocusLog = {};
   for (const [key, days] of Object.entries(raw)) {
     if (!keys.has(key) || !isObj(days)) continue;
     const clean: FocusLog[string] = {};
     for (const [day, e] of Object.entries(days)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !isObj(e)) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < oldest || !isObj(e)) continue;
       clean[day] = {
         focusMs: Math.max(0, num(e.focusMs, 0)),
         pomodoros: Math.max(0, Math.floor(num(e.pomodoros, 0))),
@@ -201,8 +205,19 @@ export function migrate(input: unknown, now: number = Date.now()): Doc {
   // v2 → v3: deletion markers were added; older documents have none.
   const tombstones = sanitizeTombstones(raw.tombstones);
   const live = bars.filter((b) => !(b.key in tombstones) || b.updatedAt > tombstones[b.key]!);
-  const focusLog = sanitizeFocusLog(raw.focusLog, new Set(live.filter((b) => b.type === 'pomodoro').map((b) => b.key)));
-  return { schemaVersion: SCHEMA_VERSION, bars: normalizeOrder(live), settings: sanitizeSettings(raw.settings), focusLog, tombstones };
+  const pomodoroKeys = new Set(live.filter((b) => b.type === 'pomodoro').map((b) => b.key));
+  const focusLog = sanitizeFocusLog(raw.focusLog, pomodoroKeys, now);
+  // 1.2: per-device history (optional; older documents have none).
+  const deviceLogs: Doc['deviceLogs'] = {};
+  if (isObj(raw.deviceLogs)) {
+    for (const [dev, log] of Object.entries(raw.deviceLogs)) {
+      if (!dev || dev.length > 64) continue;
+      const clean = sanitizeFocusLog(log, pomodoroKeys, now);
+      for (const k of Object.keys(clean)) if (!Object.keys(clean[k]!).length) delete clean[k];
+      if (Object.keys(clean).length) deviceLogs[dev] = clean;
+    }
+  }
+  return { schemaVersion: SCHEMA_VERSION, bars: normalizeOrder(live), settings: sanitizeSettings(raw.settings), focusLog, deviceLogs, tombstones };
 }
 
 /** Parse exported JSON text. Throws SchemaError with a readable message. */

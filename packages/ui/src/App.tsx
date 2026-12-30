@@ -6,7 +6,10 @@ import {
   deleteBarWithMarker,
   emptyDoc,
   isTemporal,
+  putHistory,
   resetPomodoro,
+  takeHistory,
+  type BarHistory,
   skipPhase,
   togglePomodoro,
   type PomodoroResult,
@@ -46,7 +49,7 @@ export function App({ adapter, platform }: AppProps) {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [page, setPage] = useState<Page>('bars');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [undo, setUndo] = useState<{ bar: Bar; index: number; log: Doc['focusLog'][string] | undefined } | null>(null);
+  const [undo, setUndo] = useState<{ bar: Bar; index: number; history: BarHistory } | null>(null);
   const [syncMsg, setSyncMsg] = useState('');
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   useEffect(() => {
@@ -106,12 +109,15 @@ export function App({ adapter, platform }: AppProps) {
     platform.applySettings?.(settings);
   };
 
-  const pomo = (fn: (d: Doc, key: string, now: number) => PomodoroResult, key: string) => commit(fn(doc, key, Date.now()).doc);
+  // Every Pomodoro action carries this device's id: it becomes the bar's controlling device.
+  const dev = platform.deviceId;
+  const pomo = (fn: (d: Doc, key: string, now: number, dev?: string) => PomodoroResult, key: string) =>
+    commit(fn(doc, key, Date.now(), dev).doc);
 
   const remove = (bar: Bar, index: number) => {
     // A deletion marker is recorded at once, so other copies (sync, Force Sync, merge imports)
     // can't bring the bar back. Undo restores it as a newer edit, which beats the marker.
-    setUndo({ bar, index, log: doc.focusLog[bar.key] });
+    setUndo({ bar, index, history: takeHistory(doc, bar.key) });
     commit(deleteBarWithMarker(doc, bar.key, Date.now()));
     clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndo(null), 5000);
@@ -121,7 +127,7 @@ export function App({ adapter, platform }: AppProps) {
     const list = bars.filter((b) => b.key !== undo.bar.key);
     list.splice(undo.index, 0, { ...undo.bar, updatedAt: Date.now() });
     const restored = clearMarker({ ...doc, bars: list.map((b, i) => ({ ...b, order: i })) }, undo.bar.key);
-    commit(undo.log ? { ...restored, focusLog: { ...restored.focusLog, [undo.bar.key]: undo.log } } : restored);
+    commit(putHistory(restored, undo.bar.key, undo.history));
     setUndo(null);
   };
 
@@ -218,7 +224,7 @@ export function App({ adapter, platform }: AppProps) {
                     if (b.type === 'pomodoro' && old?.type === 'pomodoro' && b.pomodoro) {
                       // Keep the running session; apply name/note, then the new configuration.
                       const renamed = { ...doc, bars: bars.map((x) => (x.key === b.key ? { ...x, name: b.name, note: b.note, updatedAt: b.updatedAt } : x)) };
-                      commit(configurePomodoro(renamed, b.key, b.pomodoro.config, Date.now()).doc);
+                      commit(configurePomodoro(renamed, b.key, b.pomodoro.config, Date.now(), dev).doc);
                     } else replaceBar(b);
                     setEditing(null);
                   }}
@@ -234,9 +240,9 @@ export function App({ adapter, platform }: AppProps) {
                   onToggle={() => pomo(togglePomodoro, bar.key)}
                   onSkip={() => pomo(skipPhase, bar.key)}
                   onReset={() => pomo(resetPomodoro, bar.key)}
-                  onAdjust={(d) => pomo((x, k, t) => adjustPhase(x, k, d, t), bar.key)}
+                  onAdjust={(d) => pomo((x, k, t, v) => adjustPhase(x, k, d, t, v), bar.key)}
                   onGoal={(minutes) =>
-                    pomo((x, k, t) => configurePomodoro(x, k, { ...bar.pomodoro!.config, dailyGoalMinutes: minutes }, t), bar.key)
+                    pomo((x, k, t, v) => configurePomodoro(x, k, { ...bar.pomodoro!.config, dailyGoalMinutes: minutes }, t, v), bar.key)
                   }
                   onEdit={() => setEditing(bar.key)}
                   onDelete={() => remove(bars.find((b) => b.key === bar.key) ?? bar, index)}

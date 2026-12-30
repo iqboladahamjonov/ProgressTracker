@@ -1,8 +1,9 @@
-import { emptyDoc, mergeDocs, migrate, type Bar, type Doc, type StorageAdapter } from '@progress-tracker/core';
+import { dlogName, emptyDoc, mergeDocs, migrate, parseDlogName, type Bar, type Doc, type StorageAdapter } from '@progress-tracker/core';
 
 /**
  * chrome.storage adapter.
- * - sync: one item per bar (`bar:<key>`), one per Pomodoro history (`log:<key>`) plus `meta`, so each item
+ * - sync: one item per bar (`bar:<key>`), one per Pomodoro history written by 1.1.0 (`log:<key>`), one per
+ *   bar and device for newer history (`dlog:<key>:<device>`, which 1.1.0 neither reads nor removes), plus `meta`, so each item
  *   stays under the 8 KB per-item quota and edits only rewrite the changed bar.
  * - local: a full backup copy (`doc`) on every save, and the fallback store when sync is full.
  */
@@ -10,6 +11,8 @@ const META = 'meta';
 const BAR = 'bar:';
 /** Per-bar Pomodoro history (≤90 days ≈ 6 KB, within the 8 KB per-item quota). */
 const LOG = 'log:';
+/** Per-bar, per-device Pomodoro history (1.2+). */
+const DLOG = 'dlog:';
 const LOCAL_DOC = 'doc';
 const LOCAL_MODE = 'mode';
 
@@ -62,7 +65,12 @@ export class ChromeStorageAdapter implements StorageAdapter {
         .filter(([k]) => k.startsWith(LOG))
         .map(([k, v]) => [k.slice(LOG.length), v]),
     );
-    return migrate({ schemaVersion: meta.schemaVersion, settings: meta.settings, tombstones: meta.tombstones, bars, focusLog });
+    const deviceLogs: Doc['deviceLogs'] = {};
+    for (const [k, v] of Object.entries(items)) {
+      const id = k.startsWith(DLOG) ? parseDlogName(k) : null;
+      if (id) (deviceLogs[id.dev] ??= {})[id.barKey] = v as Doc['focusLog'][string];
+    }
+    return migrate({ schemaVersion: meta.schemaVersion, settings: meta.settings, tombstones: meta.tombstones, bars, focusLog, deviceLogs });
   }
 
   private async readLocal(): Promise<{ doc: Doc | null; mode: Mode }> {
@@ -123,11 +131,14 @@ export class ChromeStorageAdapter implements StorageAdapter {
     const next: Items = { [META]: { schemaVersion: doc.schemaVersion, settings: doc.settings, tombstones: doc.tombstones } satisfies Meta };
     for (const bar of doc.bars) next[BAR + bar.key] = bar;
     for (const [key, days] of Object.entries(doc.focusLog)) if (Object.keys(days).length) next[LOG + key] = days;
+    for (const [dev, log] of Object.entries(doc.deviceLogs)) {
+      for (const [key, days] of Object.entries(log)) if (Object.keys(days).length) next[dlogName(key, dev)] = days;
+    }
     const changed: Items = {};
     for (const [k, v] of Object.entries(next)) {
       if (this.written.get(k) !== JSON.stringify(v)) changed[k] = v;
     }
-    const removed = [...this.written.keys()].filter((k) => (k.startsWith(BAR) || k.startsWith(LOG)) && !(k in next));
+    const removed = [...this.written.keys()].filter((k) => (k.startsWith(BAR) || k.startsWith(LOG) || k.startsWith(DLOG)) && !(k in next));
     try {
       if (Object.keys(changed).length) await chrome.storage.sync.set(changed);
       if (removed.length) await chrome.storage.sync.remove(removed);
@@ -157,7 +168,7 @@ export class ChromeStorageAdapter implements StorageAdapter {
     let t: ReturnType<typeof setTimeout> | undefined;
     const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       const relevant =
-        (area === 'sync' && Object.keys(changes).some((k) => k === META || k.startsWith(BAR) || k.startsWith(LOG))) ||
+        (area === 'sync' && Object.keys(changes).some((k) => k === META || k.startsWith(BAR) || k.startsWith(LOG) || k.startsWith(DLOG))) ||
         (area === 'local' && (LOCAL_DOC in changes || LOCAL_MODE in changes));
       if (!relevant) return;
       clearTimeout(t);

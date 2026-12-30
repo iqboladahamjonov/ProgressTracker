@@ -30,7 +30,7 @@ export function phaseLabel(st: PomodoroState): string {
   const seg = currentSegment(st);
   const focusTotal = st.plan.filter((s) => s.kind === 'focus').length;
   if (st.status === 'complete') return 'Session complete';
-  if (!seg) return 'Goal met for today — start an extra session';
+  if (!seg) return 'Ready';
   const kindLabel =
     seg.kind === 'focus'
       ? `Focus ${st.plan.slice(0, st.index + 1).filter((s) => s.kind === 'focus').length} of ${focusTotal}`

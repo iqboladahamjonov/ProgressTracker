@@ -1,6 +1,7 @@
 import '@progress-tracker/ui/styles.css';
 import { mount, type Platform } from '@progress-tracker/ui';
 import { ChromeStorageAdapter } from './chromeStorage';
+import { getDeviceId } from './deviceId';
 import { createSyncClient } from './sync/client';
 
 const isPopup = location.pathname.endsWith('popup.html');
@@ -41,4 +42,4 @@ const platform: Platform = {
 };
 
 const root = document.getElementById('root');
-if (root) mount(root, new ChromeStorageAdapter(), platform);
+if (root) void getDeviceId().then((deviceId) => mount(root, new ChromeStorageAdapter(), { ...platform, deviceId }));

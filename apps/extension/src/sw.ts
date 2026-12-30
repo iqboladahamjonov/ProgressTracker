@@ -9,6 +9,7 @@ import {
   phaseEndsAt,
   phaseRemaining,
   projectedEnd,
+  shouldRing,
   skipPhase,
   soundFile,
   togglePomodoro,
@@ -18,6 +19,7 @@ import {
   type Transition,
 } from '@progress-tracker/core';
 import { ChromeStorageAdapter } from './chromeStorage';
+import { getDeviceId } from './deviceId';
 import type { SyncRequest } from './sync/protocol';
 import { SyncSession } from './sync/session';
 
@@ -176,11 +178,14 @@ function describe(doc: Doc, bar: Bar, transitions: Transition[], now: number): s
 async function handlePomodoro(key: string) {
   const doc = await adapter.load();
   const now = Date.now();
-  const { doc: next, transitions } = advancePomodoro(doc, key, now);
+  const dev = await getDeviceId();
+  const { doc: next, transitions } = advancePomodoro(doc, key, now, dev);
   if (!transitions.length) return;
   await adapter.save(next);
   const bar = next.bars.find((b) => b.key === key);
   if (!bar?.pomodoro) return;
+  // Every copy advances (state and badge stay right), but only the device in use rings and notifies.
+  if (!shouldRing(bar, dev, now)) return;
   const message = describe(next, bar, transitions, now);
   if (message && next.settings.notifications) {
     await chrome.notifications.create(`${POMO}${key}:${now}`, { type: 'basic', iconUrl: icon(), title: bar.name, message, priority: 2 });
@@ -268,8 +273,13 @@ chrome.commands.onCommand.addListener((command) => {
     const bar = lastUsedPomodoro(doc);
     if (!bar) return;
     const now = Date.now();
+    const dev = await getDeviceId();
     const result =
-      command === 'toggle-pomodoro' ? togglePomodoro(doc, bar.key, now) : command === 'skip-phase' ? skipPhase(doc, bar.key, now) : null;
+      command === 'toggle-pomodoro'
+        ? togglePomodoro(doc, bar.key, now, dev)
+        : command === 'skip-phase'
+          ? skipPhase(doc, bar.key, now, dev)
+          : null;
     if (!result) return;
     await adapter.save(result.doc);
     await refresh();
