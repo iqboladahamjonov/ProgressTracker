@@ -30,6 +30,16 @@ export interface Bar {
   updatedAt: number;
   /** Display position, ascending. */
   order: number;
+  /**
+   * Timers only: true for a Goal timer (counts toward `end`), false for a Simple timer (counts
+   * up with no goal; `end` keeps the last goal for switching back). Missing on load means true.
+   */
+  goal?: boolean;
+  /**
+   * Epoch ms when the bar was archived; absent while active. Archived bars are hidden from the main
+   * list and get no alarms, badge or commands, but keep their focus history.
+   */
+  archivedAt?: number;
   /** Pomodoro bars only: configuration and session state. */
   pomodoro?: PomodoroData;
 }
@@ -57,7 +67,16 @@ export interface Doc {
   schemaVersion: number;
   bars: Bar[];
   settings: Settings;
+  /**
+   * Focus history written by version 1.1.0 and earlier (and still by those versions): one entry
+   * per bar and day, merged by keeping the larger values. Read-only for this version.
+   */
   focusLog: FocusLog;
+  /**
+   * Focus history per device: deviceLogs[deviceId][barKey][YYYY-MM-DD]. Each device writes only
+   * its own part, so parts never conflict; a day's total is the legacy entry plus every device's.
+   */
+  deviceLogs: Record<string, FocusLog>;
   /** Deletion markers: bar key → epoch ms when it was deleted (kept 90 days). */
   tombstones: Record<string, number>;
 }

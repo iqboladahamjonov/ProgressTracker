@@ -3,10 +3,16 @@ import {
   advanceAll,
   configurePomodoro,
   clearMarker,
+  archiveBar,
   deleteBarWithMarker,
+  isArchived,
+  restoreBar,
   emptyDoc,
   isTemporal,
+  putHistory,
   resetPomodoro,
+  takeHistory,
+  type BarHistory,
   skipPhase,
   togglePomodoro,
   type PomodoroResult,
@@ -46,7 +52,7 @@ export function App({ adapter, platform }: AppProps) {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [page, setPage] = useState<Page>('bars');
   const [editing, setEditing] = useState<string | 'new' | null>(null);
-  const [undo, setUndo] = useState<{ bar: Bar; index: number; log: Doc['focusLog'][string] | undefined } | null>(null);
+  const [undo, setUndo] = useState<{ bar: Bar; index: number; history: BarHistory } | null>(null);
   const [syncMsg, setSyncMsg] = useState('');
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   useEffect(() => {
@@ -87,7 +93,9 @@ export function App({ adapter, platform }: AppProps) {
   // Time-driven Pomodoro phase changes are displayed here but persisted only by the background
   // (so each phase end produces exactly one notification and sound).
   const view = doc ? advanceAll(doc, now).doc : null;
-  const viewBars = view ? normalizeOrder(view.bars) : [];
+  // The main list shows active bars only; archived bars live in Settings and Stats.
+  const viewBars = view ? normalizeOrder(view.bars).filter((b) => !isArchived(b)) : [];
+  const activeBars = bars.filter((b) => !isArchived(b));
 
   const commit = useCallback(
     (next: Doc) => {
@@ -106,23 +114,40 @@ export function App({ adapter, platform }: AppProps) {
     platform.applySettings?.(settings);
   };
 
-  const pomo = (fn: (d: Doc, key: string, now: number) => PomodoroResult, key: string) => commit(fn(doc, key, Date.now()).doc);
+  // Every Pomodoro action carries this device's id: it becomes the bar's controlling device.
+  const dev = platform.deviceId;
+  const pomo = (fn: (d: Doc, key: string, now: number, dev?: string) => PomodoroResult, key: string) =>
+    commit(fn(doc, key, Date.now(), dev).doc);
 
-  const remove = (bar: Bar, index: number) => {
+  const remove = (bar: Bar) => {
+    const index = bars.findIndex((b) => b.key === bar.key);
+    if (index < 0) return;
     // A deletion marker is recorded at once, so other copies (sync, Force Sync, merge imports)
     // can't bring the bar back. Undo restores it as a newer edit, which beats the marker.
-    setUndo({ bar, index, log: doc.focusLog[bar.key] });
+    setUndo({ bar, index, history: takeHistory(doc, bar.key) });
     commit(deleteBarWithMarker(doc, bar.key, Date.now()));
     clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndo(null), 5000);
   };
-  const restore = () => {
+  const undoDelete = () => {
     if (!undo) return;
     const list = bars.filter((b) => b.key !== undo.bar.key);
     list.splice(undo.index, 0, { ...undo.bar, updatedAt: Date.now() });
     const restored = clearMarker({ ...doc, bars: list.map((b, i) => ({ ...b, order: i })) }, undo.bar.key);
-    commit(undo.log ? { ...restored, focusLog: { ...restored.focusLog, [undo.bar.key]: undo.log } } : restored);
+    commit(putHistory(restored, undo.bar.key, undo.history));
     setUndo(null);
+  };
+  const archive = (key: string) => {
+    commit(archiveBar(doc, key, Date.now(), dev));
+    setEditing(null);
+  };
+  const unarchive = (key: string) => commit(restoreBar(doc, key, Date.now()));
+  /** Move within the active list; archived bars keep their place in the full order. */
+  const moveActive = (from: number, to: number) => {
+    const a = activeBars[from];
+    const b = activeBars[to];
+    if (!a || !b) return;
+    setBars(moveBar(bars, bars.indexOf(a), bars.indexOf(b), Date.now()));
   };
 
   const forceSync = async () => {
@@ -197,9 +222,16 @@ export function App({ adapter, platform }: AppProps) {
           </p>
         )}
         {page === 'settings' && (
-          <SettingsView doc={doc} platform={platform} onSettings={saveSettings} onReplaceDoc={commit} />
+          <SettingsView
+            doc={doc}
+            platform={platform}
+            onSettings={saveSettings}
+            onReplaceDoc={commit}
+            onRestoreBar={unarchive}
+            onDeleteBar={remove}
+          />
         )}
-        {page === 'stats' && view && <StatsView doc={view} now={now} />}
+        {page === 'stats' && view && <StatsView doc={view} now={now} onRestoreBar={unarchive} onDeleteBar={remove} />}
         {page === 'help' && <HelpView />}
         {page === 'tips' && <TipsView />}
         {page === 'bars' && (
@@ -212,13 +244,14 @@ export function App({ adapter, platform }: AppProps) {
                   bars={bars}
                   assetUrl={platform.assetUrl}
                   order={bar.order}
+                  onArchive={() => archive(bar.key)}
                   onCancel={() => setEditing(null)}
                   onSave={(b) => {
                     const old = bars.find((x) => x.key === b.key);
                     if (b.type === 'pomodoro' && old?.type === 'pomodoro' && b.pomodoro) {
                       // Keep the running session; apply name/note, then the new configuration.
                       const renamed = { ...doc, bars: bars.map((x) => (x.key === b.key ? { ...x, name: b.name, note: b.note, updatedAt: b.updatedAt } : x)) };
-                      commit(configurePomodoro(renamed, b.key, b.pomodoro.config, Date.now()).doc);
+                      commit(configurePomodoro(renamed, b.key, b.pomodoro.config, Date.now(), dev).doc);
                     } else replaceBar(b);
                     setEditing(null);
                   }}
@@ -229,26 +262,26 @@ export function App({ adapter, platform }: AppProps) {
                   bar={bar}
                   doc={view}
                   index={index}
-                  count={bars.length}
+                  count={viewBars.length}
                   now={now}
                   onToggle={() => pomo(togglePomodoro, bar.key)}
                   onSkip={() => pomo(skipPhase, bar.key)}
                   onReset={() => pomo(resetPomodoro, bar.key)}
-                  onAdjust={(d) => pomo((x, k, t) => adjustPhase(x, k, d, t), bar.key)}
+                  onAdjust={(d) => pomo((x, k, t, v) => adjustPhase(x, k, d, t, v), bar.key)}
                   onGoal={(minutes) =>
-                    pomo((x, k, t) => configurePomodoro(x, k, { ...bar.pomodoro!.config, dailyGoalMinutes: minutes }, t), bar.key)
+                    pomo((x, k, t, v) => configurePomodoro(x, k, { ...bar.pomodoro!.config, dailyGoalMinutes: minutes }, t, v), bar.key)
                   }
                   onEdit={() => setEditing(bar.key)}
-                  onDelete={() => remove(bars.find((b) => b.key === bar.key) ?? bar, index)}
+                  onDelete={() => remove(bars.find((b) => b.key === bar.key) ?? bar)}
                   onMove={(to) => {
-                    setBars(moveBar(bars, index, to, Date.now()));
+                    moveActive(index, to);
                     requestAnimationFrame(() =>
                       document.querySelector<HTMLButtonElement>(`[data-key="${bar.key}"] .handle`)?.focus(),
                     );
                   }}
                   onDragStartIndex={(i) => (dragFrom.current = i)}
                   onDropOnIndex={(i) => {
-                    if (dragFrom.current !== null) setBars(moveBar(bars, dragFrom.current, i, Date.now()));
+                    if (dragFrom.current !== null) moveActive(dragFrom.current, i);
                     dragFrom.current = null;
                   }}
                 />
@@ -257,15 +290,15 @@ export function App({ adapter, platform }: AppProps) {
                   key={bar.key}
                   bar={bar}
                   index={index}
-                  count={bars.length}
+                  count={viewBars.length}
                   now={now}
                   onStep={(d) => replaceBar(stepCounter(bar, d, Date.now()))}
                   onToggle={() => replaceBar(toggleTimer(bar, Date.now()))}
                   onReset={() => replaceBar(resetTimer(bar, Date.now()))}
                   onEdit={() => setEditing(bar.key)}
-                  onDelete={() => remove(bar, index)}
+                  onDelete={() => remove(bar)}
                   onMove={(to) => {
-                    setBars(moveBar(bars, index, to, Date.now()));
+                    moveActive(index, to);
                     // keep keyboard focus on the moved handle
                     requestAnimationFrame(() =>
                       document.querySelector<HTMLButtonElement>(`[data-key="${bar.key}"] .handle`)?.focus(),
@@ -273,7 +306,7 @@ export function App({ adapter, platform }: AppProps) {
                   }}
                   onDragStartIndex={(i) => (dragFrom.current = i)}
                   onDropOnIndex={(i) => {
-                    if (dragFrom.current !== null) setBars(moveBar(bars, dragFrom.current, i, Date.now()));
+                    if (dragFrom.current !== null) moveActive(dragFrom.current, i);
                     dragFrom.current = null;
                   }}
                 />
@@ -302,9 +335,10 @@ export function App({ adapter, platform }: AppProps) {
       {undo && (
         <div class="toast" role="status">
           Deleted “{undo.bar.name}”.
-          <button class="btn" onClick={restore}>
+          <button class="btn" onClick={undoDelete}>
             Undo
           </button>
+          <span class="hint">Archive instead keeps its stats.</span>
         </div>
       )}
 
@@ -315,9 +349,6 @@ export function App({ adapter, platform }: AppProps) {
         <span class="sync" role="status" aria-live="polite">
           {syncMsg || (syncStatus && syncStatus.phase !== 'off' ? syncStatus.text : adapter.status())}
         </span>
-        <a href="https://github.com/organisciak/progress-timer" target="_blank" rel="noopener noreferrer">
-          Based on progress-timer by Peter Organisciak
-        </a>
       </footer>
     </div>
   );

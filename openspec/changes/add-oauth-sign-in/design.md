@@ -123,7 +123,7 @@ Sync across devices
 ## Migration Plan
 
 1. Existing 1.1.0 users who signed in with an email link see nothing new. They can connect Google or Microsoft in Settings.
-2. Ship 1.2.0 to both stores, with a justification for the optional `identity` permission.
+2. Ship 1.3.0 to both stores, with a justification for the optional `identity` permission.
 3. **Rollback:** remove the buttons. Linked Firebase accounts still work with an email link.
 
 ## Open Questions

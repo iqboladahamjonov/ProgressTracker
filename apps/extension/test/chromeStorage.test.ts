@@ -1,4 +1,4 @@
-import { createBar, emptyDoc } from '@progress-tracker/core';
+import { createBar, dayKey, emptyDoc } from '@progress-tracker/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ChromeStorageAdapter } from '../src/chromeStorage';
 
@@ -59,6 +59,23 @@ describe('ChromeStorageAdapter', () => {
     const a = new ChromeStorageAdapter({ debounceMs: 0 });
     const bar = createBar({ type: 'counter', name: 'a' }, T0, 0);
     await a.save({ ...emptyDoc(), bars: [bar] });
+    await a.save({ ...emptyDoc(), bars: [] });
+    expect(Object.keys(sync.data)).toEqual(['meta']);
+  });
+
+  it('keeps per-device history in dlog items that 1.1.0 neither reads nor removes', async () => {
+    const { sync } = installChrome();
+    const a = new ChromeStorageAdapter({ debounceMs: 0 });
+    const p = createBar({ type: 'pomodoro', name: 'p' }, T0, 0);
+    const day = dayKey(Date.now());
+    const entry = { [day]: { focusMs: 60_000, pomodoros: 0, goalMs: 60_000 } };
+    await a.save({ ...emptyDoc(), bars: [p], focusLog: { [p.key]: entry }, deviceLogs: { aaaaaaaaaaaa: { [p.key]: entry } } });
+    expect(Object.keys(sync.data).sort()).toEqual([`bar:${p.key}`, `dlog:${p.key}:aaaaaaaaaaaa`, `log:${p.key}`, 'meta'].sort());
+    const loaded = await new ChromeStorageAdapter().load();
+    expect(loaded.deviceLogs).toEqual({ aaaaaaaaaaaa: { [p.key]: entry } });
+    // 1.1.0 removes only bar:/log: items it read but did not keep; the dlog: prefix is outside both.
+    const v110Removes = (k: string) => k.startsWith('bar:') || k.startsWith('log:');
+    expect(v110Removes(`dlog:${p.key}:aaaaaaaaaaaa`)).toBe(false);
     await a.save({ ...emptyDoc(), bars: [] });
     expect(Object.keys(sync.data)).toEqual(['meta']);
   });

@@ -28,7 +28,7 @@ import {
   type SyncKeys,
   type WrappedKey,
 } from './crypto';
-import { mergeFocusLogs } from './pomodoro';
+import { dropFocusLog, mergeFocusLogs } from './pomodoro';
 import { normalizeOrder } from './reducers';
 import { migrate } from './schema';
 import { mergeTombstones } from './storage';
@@ -98,6 +98,8 @@ export type SyncedSettings = Pick<Settings, 'theme' | 'notifications'>;
 type Payload =
   | { name: string; kind: 'bar'; value: Bar | null }
   | { name: string; kind: 'log'; value: Record<string, DayEntry> | null }
+  /** 1.2: one device's history for one bar, named `dlog:<barKey>:<deviceId>`. 1.1.0 ignores this kind. */
+  | { name: string; kind: 'dlog'; value: Record<string, DayEntry> | null }
   | { name: 'settings'; kind: 'settings'; value: SyncedSettings };
 
 export interface LocalRecord {
@@ -138,6 +140,11 @@ export function docToRecords(doc: Doc, now: number): LocalRecord[] {
   for (const [key, days] of Object.entries(doc.focusLog)) {
     if (Object.keys(days).length) add({ name: `log:${key}`, kind: 'log', value: days }, false, now);
   }
+  for (const [dev, log] of Object.entries(doc.deviceLogs)) {
+    for (const [key, days] of Object.entries(log)) {
+      if (Object.keys(days).length) add({ name: dlogName(key, dev), kind: 'dlog', value: days }, false, now);
+    }
+  }
   for (const [key, at] of Object.entries(doc.tombstones)) {
     add({ name: `bar:${key}`, kind: 'bar', value: null }, true, at);
     add({ name: `log:${key}`, kind: 'log', value: null }, true, at);
@@ -146,9 +153,26 @@ export function docToRecords(doc: Doc, now: number): LocalRecord[] {
   return out;
 }
 
+export const dlogName = (barKey: string, dev: string) => `dlog:${barKey}:${dev}`;
+/** Split `dlog:<barKey>:<deviceId>` (device ids contain no colon; bar keys might). */
+export function parseDlogName(name: string): { barKey: string; dev: string } | null {
+  const body = name.slice(5);
+  const i = body.lastIndexOf(':');
+  return name.startsWith('dlog:') && i > 0 && i < body.length - 1 ? { barKey: body.slice(0, i), dev: body.slice(i + 1) } : null;
+}
+
 /** Records whose content changed since they were last pushed or applied. */
 export function planPush(doc: Doc, state: SyncState, now: number): LocalRecord[] {
-  return docToRecords(doc, now).filter((r) => state.pushed[r.name] !== r.hash);
+  const out = docToRecords(doc, now);
+  // Device histories of deleted bars: delete every one this device has pushed or applied.
+  const names = new Set(out.map((r) => r.name));
+  for (const name of Object.keys(state.pushed)) {
+    const p = parseDlogName(name);
+    if (!p || names.has(name) || !(p.barKey in doc.tombstones)) continue;
+    const at = doc.tombstones[p.barKey]!;
+    out.push({ name, payload: { name, kind: 'dlog', value: null }, deleted: true, updatedAt: at, hash: hashValue({ d: true, v: null }) });
+  }
+  return out.filter((r) => state.pushed[r.name] !== r.hash);
 }
 
 export interface Incoming {
@@ -163,6 +187,7 @@ export function applyPull(doc: Doc, state: SyncState, incoming: Incoming[], now:
   const bars = new Map(doc.bars.map((b) => [b.key, b]));
   let tombstones = { ...doc.tombstones };
   let focusLog = { ...doc.focusLog };
+  let deviceLogs = { ...doc.deviceLogs };
   let settings = doc.settings;
   let settingsAt = state.settingsAt;
 
@@ -175,7 +200,7 @@ export function applyPull(doc: Doc, state: SyncState, incoming: Incoming[], now:
         if (local && local.updatedAt > r.updatedAt) continue; // edited after the deletion: keep
         bars.delete(key);
         tombstones = mergeTombstones(tombstones, { [key]: r.updatedAt }, now);
-        delete focusLog[key];
+        ({ focusLog, deviceLogs } = dropFocusLog({ ...doc, focusLog, deviceLogs }, key));
         continue;
       }
       if ((tombstones[key] ?? -1) >= r.updatedAt) continue; // deleted here after that edit
@@ -196,13 +221,26 @@ export function applyPull(doc: Doc, state: SyncState, incoming: Incoming[], now:
       }
       if (key in tombstones && !bars.has(key)) continue;
       focusLog = mergeFocusLogs(focusLog, { [key]: p.value });
+    } else if (p.kind === 'dlog') {
+      const id = parseDlogName(p.name);
+      if (!id) continue;
+      if (r.deleted || !p.value) {
+        if (!bars.has(id.barKey) && deviceLogs[id.dev]) {
+          const rest = { ...deviceLogs[id.dev] };
+          delete rest[id.barKey];
+          deviceLogs = { ...deviceLogs, [id.dev]: rest };
+        }
+        continue;
+      }
+      if (id.barKey in tombstones && !bars.has(id.barKey)) continue;
+      deviceLogs = { ...deviceLogs, [id.dev]: mergeFocusLogs(deviceLogs[id.dev] ?? {}, { [id.barKey]: p.value }) };
     } else if (p.kind === 'settings' && r.updatedAt > settingsAt) {
       settings = { ...settings, theme: p.value.theme, notifications: p.value.notifications };
       settingsAt = r.updatedAt;
     }
   }
   return {
-    doc: { ...doc, bars: normalizeOrder([...bars.values()]), focusLog, tombstones, settings },
+    doc: { ...doc, bars: normalizeOrder([...bars.values()]), focusLog, deviceLogs, tombstones, settings },
     settingsAt,
   };
 }

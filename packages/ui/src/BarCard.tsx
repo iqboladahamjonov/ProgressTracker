@@ -1,4 +1,4 @@
-import { renderMarkdown, type Bar } from '@progress-tracker/core';
+import { isSimpleTimer, msToTimeString, renderMarkdown, valueAt, type Bar } from '@progress-tracker/core';
 import { ProgressTrack } from './ProgressTrack';
 
 export interface BarCardProps {
@@ -80,10 +80,16 @@ export function BarCard(p: BarCardProps) {
         </div>
       </header>
       {bar.note && (
-        // renderMarkdown escapes all HTML before converting its small markdown subset.
+        // renderMarkdown never emits raw HTML (markdown-it with html: false) and only allows safe links.
         <div class="note" dangerouslySetInnerHTML={{ __html: renderMarkdown(bar.note) }} />
       )}
-      <ProgressTrack bar={bar} now={p.now} />
+      {isSimpleTimer(bar) ? (
+        <div class={bar.running ? 'simple-time' : 'simple-time paused'} role="timer" aria-label={`${bar.name} elapsed`}>
+          <span class="countdown">{msToTimeString(valueAt(bar, p.now))}</span>
+        </div>
+      ) : (
+        <ProgressTrack bar={bar} now={p.now} />
+      )}
     </article>
   );
 }

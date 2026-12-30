@@ -26,7 +26,7 @@
 ## 5. Docs and stores
 
 - [ ] 5.1 PRIVACY.md: Google and Microsoft as sign-in providers (email only, no tokens kept)
-- [ ] 5.2 `store/listing.md`: justification for the optional `identity` permission; description mentions the Google/Microsoft sign-in; version 1.2.0
+- [ ] 5.2 `store/listing.md`: justification for the optional `identity` permission; description mentions the Google/Microsoft sign-in; version 1.3.0
 - [ ] 5.3 README feature list
 
 ## 6. Verification

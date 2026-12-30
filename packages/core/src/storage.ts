@@ -1,4 +1,4 @@
-import { mergeFocusLogs } from './pomodoro';
+import { dropFocusLog, keepHistoryFor, mergeDeviceLogs, mergeFocusLogs } from './pomodoro';
 import { normalizeOrder } from './reducers';
 import type { Bar, Doc } from './types';
 
@@ -30,12 +30,9 @@ export function mergeTombstones(a: Record<string, number>, b: Record<string, num
 
 /** Record a deletion marker for `key` (and remove the bar and its focus history). */
 export function deleteBarWithMarker(doc: Doc, key: string, now: number): Doc {
-  const focusLog = { ...doc.focusLog };
-  delete focusLog[key];
   return {
-    ...doc,
+    ...dropFocusLog(doc, key),
     bars: doc.bars.filter((b) => b.key !== key),
-    focusLog,
     tombstones: mergeTombstones(doc.tombstones, { [key]: now }, now),
   };
 }
@@ -61,14 +58,17 @@ export function mergeDocs(a: Doc, b: Doc, now = Date.now()): Doc {
   }
   const bars = [...byKey.values()].filter((bar) => !(bar.key in tombstones) || bar.updatedAt > tombstones[bar.key]!);
   const live = new Set(bars.map((x) => x.key));
-  const focusLog = Object.fromEntries(Object.entries(mergeFocusLogs(a.focusLog, b.focusLog)).filter(([k]) => live.has(k)));
+  const history = keepHistoryFor(
+    { ...a, focusLog: mergeFocusLogs(a.focusLog, b.focusLog), deviceLogs: mergeDeviceLogs(a.deviceLogs, b.deviceLogs) },
+    live,
+  );
   // A bar edited after its deletion is alive again: its marker no longer applies.
   for (const k of live) delete tombstones[k];
   return {
     schemaVersion: Math.max(a.schemaVersion, b.schemaVersion),
     bars: normalizeOrder(bars),
     settings: { ...a.settings, ...b.settings },
-    focusLog,
+    ...history,
     tombstones,
   };
 }

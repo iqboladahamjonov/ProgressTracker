@@ -96,6 +96,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .note { color: var(--muted); font-size: 0.82rem; margin: 4px 0 0; overflow-wrap: anywhere; }
 .note p, .note ul, .note ol { margin: 2px 0; }
 .note a { color: var(--accent); }
+/* README-style Markdown, scaled down to fit a card. */
+.note h1, .note h2, .note h3, .note h4, .note h5, .note h6 { color: var(--text); margin: 6px 0 2px; line-height: 1.25; font-weight: 650; }
+.note h1 { font-size: 1.25em; } .note h2 { font-size: 1.15em; } .note h3 { font-size: 1.07em; }
+.note h4 { font-size: 1em; } .note h5 { font-size: 0.95em; } .note h6 { font-size: 0.9em; }
+.note ul, .note ol { padding-left: 1.4em; }
+.note li > ul, .note li > ol { margin: 0; }
+.note li.task-item { list-style: none; margin-left: -1.2em; }
+.note input.task { margin: 0 4px 0 0; vertical-align: -1px; padding: 0; }
+.note code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.92em; background: var(--track); border-radius: 3px; padding: 0 3px; }
+.note pre { background: var(--track); border-radius: 4px; padding: 6px 8px; margin: 4px 0; overflow-x: auto; }
+.note pre code { padding: 0; background: none; white-space: pre; }
+.note blockquote { margin: 4px 0; padding: 0 0 0 8px; border-left: 3px solid var(--line); }
+.note table { border-collapse: collapse; margin: 4px 0; display: block; overflow-x: auto; max-width: 100%; }
+.note th, .note td { border: 1px solid var(--line); padding: 2px 6px; }
+.note th { background: var(--track); color: var(--text); font-weight: 600; }
+.note hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.note strong { color: var(--text); }
 
 .track-wrap { margin-top: 8px; }
 .track {
@@ -143,6 +160,19 @@ input, select, textarea {
 .chip.on { border-color: var(--accent); color: var(--accent); }
 .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .hint { color: var(--muted); font-size: 0.78rem; margin: 0; }
+/* Note editor: Edit / Preview tabs. */
+.note-field { display: flex; flex-direction: column; gap: 3px; }
+.note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.note-tabs { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.note-tabs .tab { background: var(--card); color: var(--muted); border: 0; padding: 2px 10px; font-size: 0.78rem; cursor: pointer; }
+.note-tabs .tab + .tab { border-left: 1px solid var(--line); }
+.note-tabs .tab.on { background: var(--accent); color: var(--accent-text); }
+.note-field textarea { width: 100%; box-sizing: border-box; resize: vertical; font-family: inherit; }
+.note-preview { border: 1px solid var(--line); border-radius: 4px; padding: 5px 7px; min-height: 4.6em; max-height: 18em; overflow: auto; }
+.note-preview .note { margin: 0; }
+/* Simple timer: the running time in large type, no track. */
+.simple-time { margin-top: 6px; }
+.simple-time.paused .countdown { opacity: 0.6; }
 .error { color: var(--over); margin: 0; }
 .ok { color: #2e7d32; margin: 0; }
 .form-actions { display: flex; gap: 6px; justify-content: flex-end; }
@@ -209,6 +239,31 @@ input, select, textarea {
 .stats { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
 .stats th, .stats td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .stats tfoot th, .stats tfoot td { border-bottom: 0; font-weight: 600; }
+.stats tfoot tr:first-child th, .stats tfoot tr:first-child td { border-top: 1px solid var(--line); }
+.stats td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats-wrap { container-type: inline-size; overflow-x: auto; }
+.stats .expander {
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left;
+}
+.stats .expander span { display: inline-block; width: 1em; color: var(--muted); }
+.stats .met-mark { color: var(--met); }
+.stats tr.details td { padding: 4px 6px 8px 1.5em; white-space: normal; }
+.stats tr.details p { margin: 0 0 3px; color: var(--muted); }
+.stats tbody.archived th, .stats tbody.archived td { color: var(--muted); }
+.stats tbody.archived-toggle th { font-weight: 400; }
+.chart30 { display: flex; align-items: flex-end; gap: 1px; height: 36px; margin-top: 4px; max-width: 360px; }
+.chart30 span { flex: 1; background: var(--muted); opacity: 0.55; border-radius: 1px 1px 0 0; min-width: 2px; }
+.chart30 span.met { background: var(--met); opacity: 1; }
+.details-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+/* Narrow side panel: hide Best (still shown in each row's details). */
+@container (max-width: 399px) {
+  .stats .col-best { display: none; }
+}
+/* Settings → Archived bars. */
+.archived-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.archived-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.archived-actions { display: flex; gap: 6px; }
+.toast .hint { color: inherit; opacity: 0.75; }
 .shortcuts { margin: 0; padding-left: 18px; }
 kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-family: inherit; font-size: 0.8em; }
 

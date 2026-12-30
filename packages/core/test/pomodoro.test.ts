@@ -8,6 +8,7 @@ import {
   createBar,
   dayKey,
   DEFAULT_POMODORO_CONFIG,
+  dayEntry,
   dropFocusLog,
   emptyDoc,
   lastUsedPomodoro,
@@ -15,13 +16,17 @@ import {
   migrate,
   parseDoc,
   pausePomodoro,
+  phaseEndsAt,
   phaseRemaining,
   plan,
   planTotals,
+  putHistory,
   resetPomodoro,
   serializeDoc,
+  shouldRing,
   skipPhase,
   startPomodoro,
+  takeHistory,
   todayFocusMs,
   validateConfig,
   type Doc,
@@ -135,27 +140,34 @@ describe('state machine', () => {
     expect(state(d, key).plan[1]!.ms).toBe(MIN);
   });
 
-  it('reset rebuilds from the remaining goal and keeps credited focus', () => {
+  it('reset rebuilds the whole session and keeps credited focus', () => {
     const { doc, key } = docWith({ dailyGoalMinutes: 120 });
     const d = resetPomodoro(startPomodoro(doc, key, at(9)).doc, key, at(9, 50)).doc;
     // F25 ended 9:25, S5 auto-started and ended 9:30, then waiting for focus.
     const st = state(d, key);
     expect(st.status).toBe('idle');
     expect(todayFocusMs(d, key, at(9, 50))).toBe(25 * MIN);
-    expect(fmt(st.plan)).toBe(fmt(plan(95, cfg)));
+    expect(fmt(st.plan)).toBe('F25 S5 F25 S5 F25 S5 F25 L15 F20');
   });
 
-  it('plans the remaining goal on start, and an extra block when the goal is met', () => {
+  it('earlier focus today does not shorten a new session', () => {
     const { doc, key } = docWith({ dailyGoalMinutes: 120, autoStartFocus: true });
     const d50 = pausePomodoro(startPomodoro(doc, key, at(8)).doc, key, at(8, 55)).doc; // F25 S5 F25 → 50 min
-    const fresh = resetPomodoro(d50, key, at(9)).doc;
-    const started = startPomodoro(fresh, key, at(9)).doc;
-    expect(fmt(state(started, key).plan)).toBe('F25 S5 F25 S5 F20');
+    const started = startPomodoro(resetPomodoro(d50, key, at(9)).doc, key, at(9)).doc;
+    expect(todayFocusMs(started, key, at(9))).toBe(50 * MIN);
+    expect(fmt(state(started, key).plan)).toBe('F25 S5 F25 S5 F25 S5 F25 L15 F20');
+  });
 
-    const met = configurePomodoro(started, key, { ...cfg, dailyGoalMinutes: 30, autoStartFocus: true }, at(9)).doc;
-    const idle = resetPomodoro(met, key, at(9)).doc;
-    const extra = startPomodoro(idle, key, at(9, 1)).doc;
-    expect(fmt(state(extra, key).plan)).toBe('F25');
+  it('reset after the goal is met restores the defined session (reported case)', () => {
+    // 1-hour-focused: 60 min at 30/5/15/4, already 94 min of focus today.
+    const { doc, key } = docWith({ dailyGoalMinutes: 60, focusMin: 30, shortBreakMin: 5, longBreakMin: 15, longBreakEvery: 4 });
+    const busy: Doc = { ...doc, focusLog: { [key]: { [dayKey(at(9))]: { focusMs: 94 * MIN, pomodoros: 4, goalMs: 60 * MIN } } } };
+    const reset = resetPomodoro(busy, key, at(11)).doc;
+    expect(state(reset, key).status).toBe('idle');
+    expect(fmt(state(reset, key).plan)).toBe('F30 S5 F30');
+    const started = startPomodoro(reset, key, at(11, 1)).doc;
+    expect(fmt(state(started, key).plan)).toBe('F30 S5 F30');
+    expect(state(started, key).status).toBe('running');
   });
 
   it('plan completes and reports total focus', () => {
@@ -195,15 +207,42 @@ describe('focus ledger', () => {
     expect(allBarsFocus(d, at(11)).todayMs).toBe(50 * MIN);
   });
 
-  it('goal edited mid-day rebuilds the remaining plan', () => {
+  it('goal edited while idle plans the whole new goal', () => {
     const { doc, key } = docWith({ dailyGoalMinutes: 120, autoStartFocus: true, autoStartBreaks: true });
     let d = startPomodoro(doc, key, at(9)).doc;
     d = pausePomodoro(d, key, at(10, 5)).doc; // F25 S5 F25 S5 then 5 min of F → 55 min focus
     d = resetPomodoro(d, key, at(10, 5)).doc;
     expect(todayFocusMs(d, key, at(10, 5))).toBe(55 * MIN);
     d = configurePomodoro(d, key, { ...cfg, dailyGoalMinutes: 85 }, at(10, 6)).doc;
-    expect(planTotals(state(d, key).plan).focusMs).toBe(30 * MIN);
+    expect(planTotals(state(d, key).plan).focusMs).toBe(85 * MIN);
     expect(barStats(d, key, at(10, 6)).goalMs).toBe(85 * MIN);
+  });
+
+  it('goal edited mid-session rebuilds the rest of the session', () => {
+    // 2:00 goal, 1:00 done in this session (F25 S5 F25 S5 F10 skipped), now in the break.
+    const c = { dailyGoalMinutes: 120, autoStartFocus: true, autoStartBreaks: true };
+    const { doc, key } = docWith(c);
+    let d = startPomodoro(doc, key, at(9)).doc; // F25 9:00–9:25, S5, F25 9:30–9:55, S5 9:55–10:00, F25 from 10:00
+    d = skipPhase(d, key, at(10, 10)).doc; // 10 min of the third block → 60 min, short break starts
+    expect(state(d, key).completedFocusMs).toBe(60 * MIN);
+    d = configurePomodoro(d, key, { ...cfg, ...c, dailyGoalMinutes: 90 }, at(10, 11)).doc;
+    const st = state(d, key);
+    expect(st.plan[st.index]!.kind).toBe('short'); // the current break is kept
+    expect(planTotals(st.plan.slice(st.index + 1)).focusMs).toBe(30 * MIN);
+    expect(barStats(d, key, at(10, 11)).goalMs).toBe(90 * MIN);
+  });
+
+  it('goal edited mid-session ignores focus from earlier sessions today', () => {
+    const c = { dailyGoalMinutes: 60, focusMin: 30, autoStartFocus: true, autoStartBreaks: true };
+    const { doc, key } = docWith(c);
+    const earlier: Doc = { ...doc, focusLog: { [key]: { [dayKey(at(9))]: { focusMs: 60 * MIN, pomodoros: 2, goalMs: 60 * MIN } } } };
+    let d = startPomodoro(earlier, key, at(14)).doc; // F30 14:00–14:30, then S5
+    d = advancePomodoro(d, key, at(14, 31)).doc;
+    expect(state(d, key).completedFocusMs).toBe(30 * MIN);
+    d = configurePomodoro(d, key, { ...cfg, ...c, dailyGoalMinutes: 90 }, at(14, 31)).doc;
+    const st = state(d, key);
+    expect(planTotals(st.plan.slice(st.index + 1)).focusMs).toBe(60 * MIN); // 90 − 30 done in this session
+    expect(todayFocusMs(d, key, at(14, 31))).toBe(90 * MIN);
   });
 
   it('streaks increment, do not break on an unfinished today, and reset after a missed day', () => {
@@ -264,7 +303,7 @@ describe('focus ledger', () => {
   it('export/import round trip includes the log; merge keeps the larger total', () => {
     const { doc, key } = docWith();
     const d = pausePomodoro(startPomodoro(doc, key, at(9)).doc, key, at(9, 10)).doc;
-    expect(parseDoc(serializeDoc(d))).toEqual(d);
+    expect(parseDoc(serializeDoc(d), at(9, 10))).toEqual(d);
     const merged = mergeDocs(doc, d);
     expect(merged.focusLog[key]?.[dayKey(at(9))]?.focusMs).toBe(10 * MIN);
   });
@@ -273,5 +312,111 @@ describe('focus ledger', () => {
     const v1 = { schemaVersion: 1, bars: [{ type: 'counter', name: 'c', key: 'k' }] };
     expect(migrate(v1).focusLog).toEqual({});
     expect(migrate(v1).schemaVersion).toBe(3);
+  });
+});
+
+describe('controlling device', () => {
+  const A = 'aaaaaaaaaaaa';
+  const B = 'bbbbbbbbbbbb';
+  const ctl = (d: Doc, key: string) => d.bars.find((b) => b.key === key)!.pomodoro!.controlledBy;
+
+  it('user actions record the device; time-driven advances do not change it', () => {
+    const { doc, key } = docWith({ autoStartBreaks: true });
+    let d = startPomodoro(doc, key, at(9), A).doc;
+    expect(ctl(d, key)).toBe(A);
+    d = advancePomodoro(d, key, at(9, 26), B).doc;
+    expect(ctl(d, key)).toBe(A);
+    d = skipPhase(d, key, at(9, 27), B).doc;
+    expect(ctl(d, key)).toBe(B);
+  });
+
+  it('only the controller rings; bars without one ring everywhere; a silent controller expires after a day', () => {
+    const { doc, key } = docWith();
+    expect(shouldRing(doc.bars[0]!, A, at(9))).toBe(true); // 1.1.0 data
+    const d = startPomodoro(doc, key, at(9), A).doc;
+    const bar = d.bars.find((b) => b.key === key)!;
+    expect(shouldRing(bar, A, at(9, 25))).toBe(true);
+    expect(shouldRing(bar, B, at(9, 25))).toBe(false);
+    expect(shouldRing(bar, B, at(9, 0, 16) + 60_000)).toBe(true);
+  });
+
+  it('keeps controlledBy through export and import, drops invalid values', () => {
+    const { doc, key } = docWith();
+    const d = startPomodoro(doc, key, at(9), A).doc;
+    expect(ctl(parseDoc(serializeDoc(d), at(9)), key)).toBe(A);
+    const bad = JSON.parse(serializeDoc(d)) as Doc;
+    (bad.bars[0]!.pomodoro as { controlledBy?: unknown }).controlledBy = 42;
+    expect(ctl(migrate(bad, at(9)), key)).toBeUndefined();
+  });
+
+  it('reported Skip sequence: no break end is left after skipping the break', () => {
+    const { doc, key } = docWith({ dailyGoalMinutes: 60, focusMin: 30, autoStartBreaks: true, autoStartFocus: false });
+    let d = startPomodoro(doc, key, at(9), A).doc;
+    const ended = advancePomodoro(d, key, at(9, 30), A);
+    expect(ended.transitions[0]).toMatchObject({ type: 'phase-end', ended: 'focus', autoStarted: true });
+    d = skipPhase(ended.doc, key, at(9, 31), A).doc; // skip the 5-minute break
+    expect(state(d, key).status).toBe('waiting');
+    d = startPomodoro(d, key, at(9, 31, 15), A).doc;
+    expect(phaseEndsAt(state(d, key))).toBe(at(10, 1, 15));
+    // At the old break end nothing happens: no transition, so no sound.
+    expect(advancePomodoro(d, key, at(9, 35), A).transitions).toEqual([]);
+  });
+});
+
+describe('focus history per device', () => {
+  const A = 'aaaaaaaaaaaa';
+  const B = 'bbbbbbbbbbbb';
+  const today = dayKey(at(9));
+
+  it('each device records its own focus and the totals add up', () => {
+    const { doc, key } = docWith({ dailyGoalMinutes: 120 });
+    const onA = pausePomodoro(startPomodoro(doc, key, at(9), A).doc, key, at(9, 30), A).doc; // 25 + (S5) → 25 min
+    const onB = pausePomodoro(startPomodoro(doc, key, at(14), B).doc, key, at(14, 20), B).doc; // 20 min
+    expect(onA.deviceLogs[A]?.[key]?.[today]?.focusMs).toBe(25 * MIN);
+    expect(onA.focusLog).toEqual({});
+    const ab = mergeDocs(onA, onB, at(15));
+    const ba = mergeDocs(onB, onA, at(15));
+    expect(dayEntry(ab, key, today)?.focusMs).toBe(45 * MIN);
+    expect(dayEntry(ba, key, today)?.focusMs).toBe(45 * MIN);
+    expect(dayEntry(mergeDocs(ab, ba, at(15)), key, today)?.focusMs).toBe(45 * MIN); // repeated merges are stable
+    expect(barStats(ab, key, at(15)).pomodorosToday).toBe(1);
+  });
+
+  it('legacy history and device parts add', () => {
+    const { doc, key } = docWith({ dailyGoalMinutes: 120 });
+    const old: Doc = { ...doc, focusLog: { [key]: { [today]: { focusMs: 40 * MIN, pomodoros: 1, goalMs: 120 * MIN } } } };
+    const d = pausePomodoro(startPomodoro(old, key, at(10), A).doc, key, at(10, 20), A).doc;
+    expect(todayFocusMs(d, key, at(10, 20))).toBe(60 * MIN);
+    expect(d.focusLog[key]?.[today]?.focusMs).toBe(40 * MIN); // the legacy part is not written
+  });
+
+  it('a device that is not the controller does not record time-driven phase ends', () => {
+    const { doc, key } = docWith({ autoStartBreaks: true });
+    const started = startPomodoro(doc, key, at(9), A).doc;
+    const onB = advancePomodoro(started, key, at(9, 26), B).doc; // B's stale copy advances too
+    expect(onB.deviceLogs[B]).toBeUndefined();
+    const onA = advancePomodoro(started, key, at(9, 26), A).doc;
+    expect(dayEntry(mergeDocs(onA, onB, at(10)), key, today)?.focusMs).toBe(25 * MIN); // counted once
+  });
+
+  it('bars without a controller keep using the shared history', () => {
+    const { doc, key } = docWith({ autoStartBreaks: true });
+    const started = startPomodoro(doc, key, at(9)).doc; // no device: legacy
+    const onA = advancePomodoro(started, key, at(9, 26), A).doc;
+    const onB = advancePomodoro(started, key, at(9, 26), B).doc;
+    expect(dayEntry(mergeDocs(onA, onB, at(10)), key, today)?.focusMs).toBe(25 * MIN);
+  });
+
+  it('deleting a bar removes every part; Undo restores them; v1.1 documents load unchanged', () => {
+    const { doc, key } = docWith();
+    let d = pausePomodoro(startPomodoro(doc, key, at(9), A).doc, key, at(9, 10), A).doc;
+    d = { ...d, focusLog: { [key]: { [today]: { focusMs: MIN, pomodoros: 0, goalMs: MIN } } } };
+    const h = takeHistory(d, key);
+    const gone = dropFocusLog(d, key);
+    expect(gone.focusLog).toEqual({});
+    expect(gone.deviceLogs).toEqual({});
+    expect(putHistory(gone, key, h)).toEqual(d);
+    const v11 = { schemaVersion: 3, bars: d.bars, focusLog: d.focusLog, tombstones: {} };
+    expect(migrate(v11, at(9)).deviceLogs).toEqual({});
   });
 });

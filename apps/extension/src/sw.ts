@@ -1,6 +1,9 @@
 import {
   advancePomodoro,
   badgeText,
+  elapsedBadgeText,
+  isArchived,
+  isSimpleTimer,
   barStats,
   currentSegment,
   isComplete,
@@ -9,6 +12,7 @@ import {
   phaseEndsAt,
   phaseRemaining,
   projectedEnd,
+  shouldRing,
   skipPhase,
   soundFile,
   togglePomodoro,
@@ -18,6 +22,7 @@ import {
   type Transition,
 } from '@progress-tracker/core';
 import { ChromeStorageAdapter } from './chromeStorage';
+import { getDeviceId } from './deviceId';
 import type { SyncRequest } from './sync/protocol';
 import { SyncSession } from './sync/session';
 
@@ -62,13 +67,14 @@ async function updateBadge(doc: Doc, now = Date.now()) {
   // The most recently used Pomodoro bar wins while it's active; otherwise the first running timer.
   const pomo = lastUsedPomodoro(doc);
   const pb = pomo ? pomodoroBadge(pomo, now) : null;
-  const timer = normalizeOrder(doc.bars).find((b) => b.type === 'timer' && b.running);
+  const timer = normalizeOrder(doc.bars).find((b) => b.type === 'timer' && b.running && !isArchived(b));
   let text = '';
   let color = '#111111';
   if (pb) {
     ({ text, color } = pb);
   } else if (timer) {
-    text = badgeText(timer.end - valueAt(timer, now));
+    // A Simple timer shows elapsed time; a Goal timer shows the time left.
+    text = isSimpleTimer(timer) ? elapsedBadgeText(valueAt(timer, now)) : badgeText(timer.end - valueAt(timer, now));
     color = isComplete(timer, now) ? '#2e7d32' : '#111111';
   }
   await chrome.action.setBadgeBackgroundColor({ color });
@@ -86,6 +92,8 @@ async function updateBadge(doc: Doc, now = Date.now()) {
 async function rebuildAlarms(doc: Doc, now = Date.now()) {
   const wanted = new Map<string, number>();
   for (const bar of doc.bars) {
+    // Archived bars (including always-"running" due dates) get no alarms at all.
+    if (isArchived(bar)) continue;
     if (bar.type === 'pomodoro') {
       const when = bar.pomodoro ? phaseEndsAt(bar.pomodoro.state) : null;
       if (when !== null) wanted.set(POMO + bar.key, Math.max(when, now + 500));
@@ -176,11 +184,14 @@ function describe(doc: Doc, bar: Bar, transitions: Transition[], now: number): s
 async function handlePomodoro(key: string) {
   const doc = await adapter.load();
   const now = Date.now();
-  const { doc: next, transitions } = advancePomodoro(doc, key, now);
+  const dev = await getDeviceId();
+  const { doc: next, transitions } = advancePomodoro(doc, key, now, dev);
   if (!transitions.length) return;
   await adapter.save(next);
   const bar = next.bars.find((b) => b.key === key);
-  if (!bar?.pomodoro) return;
+  if (!bar?.pomodoro || isArchived(bar)) return;
+  // Every copy advances (state and badge stay right), but only the device in use rings and notifies.
+  if (!shouldRing(bar, dev, now)) return;
   const message = describe(next, bar, transitions, now);
   if (message && next.settings.notifications) {
     await chrome.notifications.create(`${POMO}${key}:${now}`, { type: 'basic', iconUrl: icon(), title: bar.name, message, priority: 2 });
@@ -248,7 +259,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       const key = alarm.name.slice(END.length);
       const bar = doc.bars.find((b) => b.key === key);
       // Alarms can fire late; allow a small margin before declaring completion.
-      if (bar && doc.settings.notifications && isComplete(bar, Date.now() + 1500)) {
+      if (bar && !isArchived(bar) && doc.settings.notifications && isComplete(bar, Date.now() + 1500)) {
         await chrome.notifications.create(alarm.name, {
           type: 'basic',
           iconUrl: icon(),
@@ -268,8 +279,13 @@ chrome.commands.onCommand.addListener((command) => {
     const bar = lastUsedPomodoro(doc);
     if (!bar) return;
     const now = Date.now();
+    const dev = await getDeviceId();
     const result =
-      command === 'toggle-pomodoro' ? togglePomodoro(doc, bar.key, now) : command === 'skip-phase' ? skipPhase(doc, bar.key, now) : null;
+      command === 'toggle-pomodoro'
+        ? togglePomodoro(doc, bar.key, now, dev)
+        : command === 'skip-phase'
+          ? skipPhase(doc, bar.key, now, dev)
+          : null;
     if (!result) return;
     await adapter.save(result.doc);
     await refresh();

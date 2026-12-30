@@ -17,25 +17,25 @@ The same package (`progress-tracker-<version>.zip`) and the same text are used f
 
 Progress Tracker turns anything you're working toward into a progress bar you can see at a glance.
 
-**Three kinds of bars**
+**Four kinds of bars**
 • **Counter** — word counts, pages read, items collected. Quick buttons (−50 … +50) that you can customise per bar.
 • **Due date** — see how much time has passed between a start and a deadline. Fills by itself.
-• **Timer** — a stopwatch toward a goal duration. Start and pause as you work; it keeps counting when the panel is closed or the browser restarts.
-
-• **Pomodoro** — set a daily focus goal (say 2 hours) and it's split into 25-minute focus sessions with short breaks and a long break every fourth session (all adjustable). Breaks and pauses don't count toward the goal. Each Pomodoro bar keeps its own streak and 90-day history.
+• **Timer** — a Goal timer toward a duration you set, or a Simple timer that just counts up. Start and pause as you work; it keeps counting when the panel is closed or the browser restarts.
+• **Pomodoro** — set a session goal (say 2 hours, also your daily goal) and it's split into 25-minute focus sessions with short breaks and a long break every fourth session (all adjustable). Breaks and pauses don't count toward the goal. Each Pomodoro bar keeps its own streak and 90-day history.
 
 **Pomodoro extras**
-• Skip, ±1 minute and reset controls; auto-start breaks and/or focus sessions.
-• Pick the sound for the end of focus and the end of a break (four built-in sounds, preview, volume).
+• Skip, ±1 minute and reset (restarts the whole session) controls; auto-start breaks and/or focus sessions.
+• Pick the sound for the end of focus and the end of a break (four built-in sounds, preview, volume). Using several computers? Only the one you last used plays the sound.
 • Keyboard shortcuts to start/pause and skip (Alt+Shift+O / Alt+Shift+K, changeable in Chrome).
 • Optionally add focus time to any of your timer and counter bars.
-• Stats: today, last 7 days, current and best streak, completed sessions.
+• Stats: today, last 7 and 30 days, current and best streak, completed sessions, and a 30-day chart per bar.
+• Archive bars you're done with: hidden from the list, stats kept, restore any time.
 
 **Made to stay out of your way**
 • Opens in Chrome's side panel next to the page you're working on (or as a popup — your choice), plus a full-page view.
 • Notification when a timer reaches its goal, a due date arrives, or a Pomodoro phase ends.
-• The toolbar badge shows the minutes left — red while focusing, green on a break.
-• Notes on each bar with simple formatting and links.
+• The toolbar badge shows the minutes left — red while focusing, green on a break — or the elapsed time of a Simple timer.
+• Markdown notes on each bar, with headings, lists, task lists, tables, code and links, and a Preview tab.
 • Drag to reorder (or use the keyboard), undo delete, light and dark themes.
 
 **Your data stays yours**
@@ -43,6 +43,13 @@ Progress Tracker turns anything you're working toward into a progress bar you ca
 • Optional **Sync across devices**: keep the same bars and focus history in Chrome, Edge and on other computers. You sign in with an emailed link; everything is end-to-end encrypted on your device with a passphrase only you know, so nobody else (including the developer) can read it. Stored in the EU.
 • No ads, no analytics, no tracking.
 • Export and import a JSON backup at any time. Also imports exports from the original open-source progress-timer.
+
+**New in 1.2**
+• Simple timer mode: a stopwatch with no goal. Switch between Goal and Simple at any time without losing time.
+• README-style Markdown notes with an Edit / Preview tab: headings, task lists, tables, code and links.
+• Archive bars you're done with and keep their stats; restore them any time.
+• Stats: 30-day totals, goal-met days, averages and a 30-day chart per bar, plus totals with and without archived bars.
+• Fixes: Reset after reaching the goal now restarts the full session; a skipped break no longer rings later on another computer; focus time from two computers now adds up correctly.
 
 Progress Tracker is a modern rebuild of the open-source progress-timer by Peter Organisciak (MIT License). Users of the retired "Progress Bar Timer" Chrome App: that app's data can't be read by a new extension; recreate your bars or import a JSON export if you have one.
 
@@ -84,13 +91,15 @@ No required host permissions. No remote code: all JavaScript, including the Fire
 |---|---|---|
 | Store icon (128×128) | `apps/extension/public/icons/icon-128.png` | App icon |
 | Screenshot 1 (1280×800) | `store/screenshots/02-pomodoro-1280x800.png` | Pomodoro session in progress, counter, due date, linked timer |
-| Screenshot 2 (1280×800) | `store/screenshots/04-pomodoro-editor-1280x800.png` | Pomodoro settings: goal, phase lengths, sound picker, linked bars |
-| Screenshot 3 (1280×800) | `store/screenshots/05-bars-dark-1280x800.png` | Same bars in dark theme |
-| Screenshot 4 (1280×800) | `store/screenshots/01-bars-1280x800.png` | Counter, due date, running timer, timer past its goal |
+| Screenshot 2 (1280×800) | `store/screenshots/06-stats-1280x800.png` | Stats: 7 d / 30 d, streaks, expanded 30-day chart, archived bar |
+| Screenshot 3 (1280×800) | `store/screenshots/07-notes-simple-timer-1280x800.png` | Editor: Markdown note preview and Goal / Simple timer mode |
+| Screenshot 4 (1280×800) | `store/screenshots/04-pomodoro-editor-1280x800.png` | Pomodoro settings: session goal, phase lengths, sound picker, linked bars |
+| Screenshot 5 (1280×800) | `store/screenshots/05-bars-dark-1280x800.png` | Same bars in dark theme |
+| Edge only: screenshot 6 (1280×800) | `store/screenshots/01-bars-1280x800.png` | Counter, due date, linked Goal timer, running Simple timer with a task-list note |
 | Small promo tile (440×280) | `store/promo/promo-small-440x280.png` | Name, tagline, segmented plan |
 | Edge store logo (300×300) | `store/promo/store-logo-300x300.png` | App icon at store size (Edge only; generated by `pnpm icons`) |
 
-`store/screenshots/03-side-panel-dark-400x800.png` is for the README only (not a valid store size).
+`store/screenshots/03-side-panel-dark-400x800.png` is for the README only (not a valid store size). The Chrome Web Store accepts at most 5 screenshots; Edge accepts up to 10.
 
 ### How to take more 1280×800 screenshots
 
@@ -98,7 +107,7 @@ No required host permissions. No remote code: all JavaScript, including the Fire
 2. Add a few realistic bars (a counter, a due date, a running timer, one past its goal to show the red state).
 3. Open the full-page view (⤢ in the header) and set the window so the page area is exactly 1280×800
    (DevTools → device toolbar → Responsive 1280×800 → "Capture screenshot").
-4. Suggested shots: (1) bar list, (2) a running Pomodoro bar with its segmented plan, (3) side panel next to a document, (4) the goal dialog / Pomodoro editor with sound picker, (5) Stats or dark theme.
+4. Suggested shots: (1) a running Pomodoro bar with its segmented plan, (2) Stats with a row expanded, (3) the editor with a Markdown note preview and timer mode, (4) the Pomodoro editor with sound picker, (5) dark theme.
 5. Don't include personal data, other extensions' icons or browser UI chrome that isn't yours.
 
 ## Other dashboard fields
@@ -125,6 +134,6 @@ No required host permissions. No remote code: all JavaScript, including the Fire
 
 ### Notes for certification
 
-> No account or sign-in needed. Click the toolbar icon to open the side panel. Add a bar → Pomodoro; set Focus and both breaks to 1 minute and press Start. After 1 minute a notification appears and a sound plays (the `offscreen` permission is used only for this audio). All data stays in browser storage; the extension makes no network requests.
+> No account or sign-in needed. Click the toolbar icon to open the side panel. Add a bar → Pomodoro; set Session goal to 2, Focus and both breaks to 1 minute and press Start. After 1 minute a notification appears and a sound plays (the `offscreen` permission is used only for this audio). All data stays in browser storage; the extension makes no network requests.
 
 In Edge, `chrome.storage.sync` syncs through the user's Microsoft account when Edge sync is on; the permission justifications above apply unchanged.
