@@ -16,7 +16,7 @@ Cross-device sync (1.1.0) signs users in only with an emailed link. In testing, 
   - **Google:** an OAuth web client with the Chrome and Edge redirect URLs, and the OAuth consent screen in production with branding.
   - **Microsoft:** a Microsoft Entra app registration (personal and work/school accounts) with the same redirect URLs.
   - **Firebase:** both providers enabled.
-- **Docs:** PRIVACY.md (Google/Microsoft as sign-in providers, email only), store justifications for `identity`, Help text, and `firebase/SETUP.md` steps. Release as **1.2.0**.
+- **Docs:** PRIVACY.md (Google/Microsoft as sign-in providers, email only), store justifications for `identity`, Help text, and `firebase/SETUP.md` steps. Release as **1.3.0**.
 
 ## Capabilities
 
