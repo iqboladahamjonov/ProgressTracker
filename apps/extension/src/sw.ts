@@ -2,6 +2,7 @@ import {
   advancePomodoro,
   badgeText,
   elapsedBadgeText,
+  isArchived,
   isSimpleTimer,
   barStats,
   currentSegment,
@@ -66,7 +67,7 @@ async function updateBadge(doc: Doc, now = Date.now()) {
   // The most recently used Pomodoro bar wins while it's active; otherwise the first running timer.
   const pomo = lastUsedPomodoro(doc);
   const pb = pomo ? pomodoroBadge(pomo, now) : null;
-  const timer = normalizeOrder(doc.bars).find((b) => b.type === 'timer' && b.running);
+  const timer = normalizeOrder(doc.bars).find((b) => b.type === 'timer' && b.running && !isArchived(b));
   let text = '';
   let color = '#111111';
   if (pb) {
@@ -91,6 +92,8 @@ async function updateBadge(doc: Doc, now = Date.now()) {
 async function rebuildAlarms(doc: Doc, now = Date.now()) {
   const wanted = new Map<string, number>();
   for (const bar of doc.bars) {
+    // Archived bars (including always-"running" due dates) get no alarms at all.
+    if (isArchived(bar)) continue;
     if (bar.type === 'pomodoro') {
       const when = bar.pomodoro ? phaseEndsAt(bar.pomodoro.state) : null;
       if (when !== null) wanted.set(POMO + bar.key, Math.max(when, now + 500));
@@ -186,7 +189,7 @@ async function handlePomodoro(key: string) {
   if (!transitions.length) return;
   await adapter.save(next);
   const bar = next.bars.find((b) => b.key === key);
-  if (!bar?.pomodoro) return;
+  if (!bar?.pomodoro || isArchived(bar)) return;
   // Every copy advances (state and badge stay right), but only the device in use rings and notifies.
   if (!shouldRing(bar, dev, now)) return;
   const message = describe(next, bar, transitions, now);
@@ -256,7 +259,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       const key = alarm.name.slice(END.length);
       const bar = doc.bars.find((b) => b.key === key);
       // Alarms can fire late; allow a small margin before declaring completion.
-      if (bar && doc.settings.notifications && isComplete(bar, Date.now() + 1500)) {
+      if (bar && !isArchived(bar) && doc.settings.notifications && isComplete(bar, Date.now() + 1500)) {
         await chrome.notifications.create(alarm.name, {
           type: 'basic',
           iconUrl: icon(),

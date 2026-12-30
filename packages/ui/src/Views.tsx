@@ -1,8 +1,11 @@
 import {
   importInto,
+  isArchived,
+  normalizeOrder,
   parseDoc,
   serializeDoc,
   SchemaError,
+  type Bar,
   type Doc,
   type Settings,
 } from '@progress-tracker/core';
@@ -15,12 +18,17 @@ export function SettingsView({
   platform,
   onSettings,
   onReplaceDoc,
+  onRestoreBar,
+  onDeleteBar,
 }: {
   doc: Doc;
   platform: Platform;
   onSettings: (s: Settings) => void;
   onReplaceDoc: (d: Doc) => void;
+  onRestoreBar?: (key: string) => void;
+  onDeleteBar?: (bar: Bar) => void;
 }) {
+  const archived = normalizeOrder(doc.bars).filter(isArchived);
   const s = doc.settings;
   const [mode, setMode] = useState<'merge' | 'replace'>('merge');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -79,6 +87,28 @@ export function SettingsView({
       )}
       {platform.sync && <SyncSettings client={platform.sync} />}
       {platform.getShortcuts && <Shortcuts platform={platform} />}
+      <h3 id="archived-h">Archived bars</h3>
+      {archived.length === 0 ? (
+        <p class="hint">No archived bars. Archive a bar from its editor to hide it and keep its stats.</p>
+      ) : (
+        <ul class="archived-list" aria-labelledby="archived-h">
+          {archived.map((b) => (
+            <li key={b.key}>
+              <span class="archived-name">
+                {b.name} <span class="hint">· {TYPE_LABEL[b.type]} · archived {fmtDate(b.archivedAt!)}</span>
+              </span>
+              <span class="archived-actions">
+                <button class="btn" onClick={() => onRestoreBar?.(b.key)} aria-label={`Restore ${b.name}`}>
+                  Restore
+                </button>
+                <button class="btn danger" onClick={() => onDeleteBar?.(b)} aria-label={`Delete ${b.name} permanently`}>
+                  Delete permanently
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <h3>Backup</h3>
       <p class="hint">Export your bars as JSON, or import an export (also accepts the original progress-timer format).</p>
       <div class="form-actions start">
@@ -116,6 +146,9 @@ export function SettingsView({
     </section>
   );
 }
+
+const TYPE_LABEL: Record<Bar['type'], string> = { counter: 'Counter', clock: 'Due date', timer: 'Timer', pomodoro: 'Pomodoro' };
+const fmtDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 function Shortcuts({ platform }: { platform: Platform }) {
   const [list, setList] = useState<Array<{ name: string; description: string; shortcut: string }> | null>(null);
@@ -184,6 +217,20 @@ export function HelpView() {
         counted). If you use Progress Tracker on several browsers or computers, sounds and notifications come from the one
         where you last pressed a Pomodoro button.
       </p>
+      <h3>Archive</h3>
+      <p>
+        Done with a bar but want to keep its stats? Open its editor and press Archive. An archived bar is paused and hidden
+        from the main list; it gets no alarms, notifications, badge or keyboard commands, and linked Pomodoro bars stop
+        adding time to it. Its focus history stays in Stats under “Archived”. Restore it, or delete it permanently, from
+        Settings → Archived bars (or from its Stats details).
+      </p>
+      <h3>Stats</h3>
+      <p>
+        Stats show each Pomodoro bar's focus today, over the last 7 and 30 days, its current and best streak of goal-met
+        days, and pomodoros today and over 30 days. Expand a row for its 30-day chart and averages. Only Pomodoro focus is
+        counted: timers have no stats of their own (a timer left running would distort them), but timers linked to a
+        Pomodoro bar receive its focus time.
+      </p>
       <h3>Colours</h3>
       <p>A red bar means the value is outside its range — past the goal, or before the start.</p>
       <h3>Sync and backup</h3>
@@ -225,6 +272,7 @@ export function TipsView() {
         <li>Keep a "Time until due date" bar for every deadline this month.</li>
         <li>Open the full-page view from the ⤢ button for a bigger layout.</li>
         <li>Deleted a bar by mistake? Press Undo within 5 seconds.</li>
+        <li>Finished a project? Archive its bars from the editor to hide them and keep their stats.</li>
         <li>Link a Pomodoro bar to one or more timers or counters to log every focus session there too.</li>
         <li>Use the keyboard shortcuts (Settings) to start, pause or skip without opening the panel.</li>
       </ul>

@@ -28,6 +28,8 @@ export interface BarEditorProps {
   assetUrl?: (path: string) => string;
   onSave: (bar: Bar) => void;
   onCancel: () => void;
+  /** Archive the bar being edited (existing bars only). */
+  onArchive?: () => void;
 }
 
 const TYPE_HELP: Record<BarType, string> = {
@@ -47,7 +49,7 @@ export function playSound(id: SoundId, volume: number, assetUrl: (p: string) => 
   void audio.play().catch(() => undefined);
 }
 
-export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }: BarEditorProps) {
+export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel, onArchive }: BarEditorProps) {
   const now = Date.now();
   const [type, setType] = useState<BarType>(bar?.type ?? 'counter');
   const [name, setName] = useState(bar?.name ?? '');
@@ -73,6 +75,9 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
     setP(k, Number((e.currentTarget as HTMLInputElement).value));
   const preview = planTotals(plan(pc.dailyGoalMinutes, pc));
   const linkable = bars.filter((b) => (b.type === 'timer' || b.type === 'counter') && b.key !== bar?.key);
+  // Archived bars keep existing links (they work again after restore) but aren't offered.
+  const offered = linkable.filter((b) => b.archivedAt === undefined);
+  const archivedLinks = linkable.filter((b) => b.archivedAt !== undefined && pc.linkedBarKeys.includes(b.key));
 
   const submit = (e: Event) => {
     e.preventDefault();
@@ -330,10 +335,10 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
           </label>
           <fieldset class="links">
             <legend>Also add focus time to</legend>
-            {linkable.length === 0 ? (
+            {offered.length === 0 ? (
               <p class="hint">Add a timer or counter bar to link it here.</p>
             ) : (
-              linkable.map((b) => {
+              offered.map((b) => {
                 const on = pc.linkedBarKeys.includes(b.key);
                 return (
                   <label key={b.key} class="check">
@@ -352,6 +357,10 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
                 );
               })
             )}
+            <p class="hint">
+              Archived bars are not credited.
+              {archivedLinks.length > 0 && ` Still linked, credited again after restore: ${archivedLinks.map((b) => b.name).join(', ')}.`}
+            </p>
           </fieldset>
         </>
       )}
@@ -361,6 +370,16 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
         </p>
       )}
       <div class="form-actions">
+        {bar && onArchive && (
+          <button
+            type="button"
+            class="btn archive"
+            onClick={onArchive}
+            title="Hide this bar and keep its stats. Restore it from Settings → Archived bars."
+          >
+            Archive
+          </button>
+        )}
         <button type="button" class="btn" onClick={onCancel}>
           Cancel
         </button>

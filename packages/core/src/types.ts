@@ -35,6 +35,11 @@ export interface Bar {
    * up with no goal; `end` keeps the last goal for switching back). Missing on load means true.
    */
   goal?: boolean;
+  /**
+   * Epoch ms when the bar was archived; absent while active. Archived bars are hidden from the main
+   * list and get no alarms, badge or commands, but keep their focus history.
+   */
+  archivedAt?: number;
   /** Pomodoro bars only: configuration and session state. */
   pomodoro?: PomodoroData;
 }

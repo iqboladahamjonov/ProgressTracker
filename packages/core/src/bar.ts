@@ -90,6 +90,11 @@ export function isTemporal(bar: Bar): boolean {
   return bar.type === 'clock' || (bar.type === 'timer' && bar.running);
 }
 
+/** Archived bars are hidden from the main list and get no alarms, badge, commands or linked credit. */
+export function isArchived(bar: Bar): boolean {
+  return bar.archivedAt !== undefined;
+}
+
 /** A timer that counts toward a goal (every timer except a Simple timer). */
 export function isGoalTimer(bar: Bar): boolean {
   return bar.type === 'timer' && bar.goal !== false;

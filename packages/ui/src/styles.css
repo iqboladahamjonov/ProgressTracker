@@ -239,6 +239,31 @@ input, select, textarea {
 .stats { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
 .stats th, .stats td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .stats tfoot th, .stats tfoot td { border-bottom: 0; font-weight: 600; }
+.stats tfoot tr:first-child th, .stats tfoot tr:first-child td { border-top: 1px solid var(--line); }
+.stats td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats-wrap { container-type: inline-size; overflow-x: auto; }
+.stats .expander {
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left;
+}
+.stats .expander span { display: inline-block; width: 1em; color: var(--muted); }
+.stats .met-mark { color: var(--met); }
+.stats tr.details td { padding: 4px 6px 8px 1.5em; white-space: normal; }
+.stats tr.details p { margin: 0 0 3px; color: var(--muted); }
+.stats tbody.archived th, .stats tbody.archived td { color: var(--muted); }
+.stats tbody.archived-toggle th { font-weight: 400; }
+.chart30 { display: flex; align-items: flex-end; gap: 1px; height: 36px; margin-top: 4px; max-width: 360px; }
+.chart30 span { flex: 1; background: var(--muted); opacity: 0.55; border-radius: 1px 1px 0 0; min-width: 2px; }
+.chart30 span.met { background: var(--met); opacity: 1; }
+.details-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+/* Narrow side panel: hide Best (still shown in each row's details). */
+@container (max-width: 399px) {
+  .stats .col-best { display: none; }
+}
+/* Settings → Archived bars. */
+.archived-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.archived-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.archived-actions { display: flex; gap: 6px; }
+.toast .hint { color: inherit; opacity: 0.75; }
 .shortcuts { margin: 0; padding-left: 18px; }
 kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-family: inherit; font-size: 0.8em; }
 

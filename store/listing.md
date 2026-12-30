@@ -29,7 +29,8 @@ Progress Tracker turns anything you're working toward into a progress bar you ca
 • Pick the sound for the end of focus and the end of a break (four built-in sounds, preview, volume).
 • Keyboard shortcuts to start/pause and skip (Alt+Shift+O / Alt+Shift+K, changeable in Chrome).
 • Optionally add focus time to any of your timer and counter bars.
-• Stats: today, last 7 days, current and best streak, completed sessions.
+• Stats: today, last 7 and 30 days, current and best streak, completed sessions, and a 30-day chart per bar.
+• Archive bars you're done with: hidden from the list, stats kept, restore any time.
 
 **Made to stay out of your way**
 • Opens in Chrome's side panel next to the page you're working on (or as a popup — your choice), plus a full-page view.

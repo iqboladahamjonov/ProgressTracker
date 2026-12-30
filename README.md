@@ -23,7 +23,9 @@
   - Credit focus time to any number of your timer and counter bars.
 - **Notifications** when a timer reaches its goal, a due date arrives or a Pomodoro phase ends. The toolbar badge shows the minutes left (or the elapsed time of a Simple timer).
 - **Side panel by default**, plus a popup (optional) and a full-page view.
-- README-style Markdown notes with Edit / Preview (headings, lists, task lists, tables, code, links), drag-to-reorder (or keyboard), undo delete, light and dark themes, focus stats.
+- **Archive** bars you're done with: they leave the main list but keep their focus stats; restore them any time.
+- **Focus stats**: today, 7 and 30 days, streaks and pomodoros per Pomodoro bar, with an expandable 30-day chart and totals with or without archived bars.
+- README-style Markdown notes with Edit / Preview (headings, lists, task lists, tables, code, links), drag-to-reorder (or keyboard), undo delete, light and dark themes.
 - **Private by design:** no ads, no analytics. By default there's no account and no server: data lives in the browser's own extension storage and syncs through Chrome or Edge sync. JSON export/import is built in, and it also imports exports from the original progress-timer.
 - **Optional sync across devices** (Chrome ↔ Edge ↔ other computers). Sign in with an emailed link. Everything is end-to-end encrypted on your device with a sync passphrase (plus a recovery key) before it's stored in Firebase in the EU, so the server can't read your bars.
 

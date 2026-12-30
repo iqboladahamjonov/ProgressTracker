@@ -358,7 +358,8 @@ function creditLinked(bars: Bar[], linkedKeys: readonly string[], ms: number, bl
   if (!linkedKeys.length || (ms <= 0 && blocks <= 0)) return bars;
   const linked = new Set(linkedKeys);
   return bars.map((b) => {
-    if (!linked.has(b.key)) return b;
+    // Archived bars keep their links but aren't credited until restored.
+    if (!linked.has(b.key) || b.archivedAt !== undefined) return b;
     if (b.type === 'timer' && ms > 0) return { ...b, current: b.current + ms, updatedAt: now };
     if (b.type === 'counter' && blocks > 0) return { ...b, current: b.current + blocks, updatedAt: now };
     return b;
@@ -560,21 +561,35 @@ export function shouldRing(bar: Bar, dev: string, now: number): boolean {
 export function lastUsedPomodoro(doc: Doc): Bar | null {
   let best: Bar | null = null;
   for (const b of doc.bars) {
-    if (b.type === 'pomodoro' && b.pomodoro && (!best || b.pomodoro.lastUsedAt > best.pomodoro!.lastUsedAt)) best = b;
+    if (b.type === 'pomodoro' && b.pomodoro && b.archivedAt === undefined && (!best || b.pomodoro.lastUsedAt > best.pomodoro!.lastUsedAt)) best = b;
   }
   return best;
 }
 
 /* ------------------------------------------------------------------ stats */
 
+export interface DayStat {
+  /** YYYY-MM-DD. */
+  day: string;
+  focusMs: number;
+  met: boolean;
+}
+
 export interface BarStats {
   todayMs: number;
   goalMs: number;
   last7Ms: number;
+  last30Ms: number;
   streak: number;
   bestStreak: number;
   pomodorosToday: number;
-  pomodorosTotal: number;
+  pomodoros30: number;
+  /** Days in the last 30 (today included) on which the goal was met. */
+  goalMetDays30: number;
+  /** Daily average over the last 30 days. */
+  avg30Ms: number;
+  /** The last 30 days, oldest first, ending today. */
+  daily30: DayStat[];
 }
 
 export function barStats(doc: Doc, key: string, now: number): BarStats {
@@ -583,13 +598,20 @@ export function barStats(doc: Doc, key: string, now: number): BarStats {
   const days = barDays(doc, key);
   const today = dayKey(now);
   const todayMs = todayFocusMs(doc, key, now);
+  const focusOn = (k: string) => (k === today ? todayMs : days[k]?.focusMs ?? 0);
   const met = (k: string) => {
     if (k === today) return goalMs > 0 && todayMs >= goalMs;
     const e = days[k];
     return !!e && e.goalMs > 0 && e.focusMs >= e.goalMs;
   };
-  let last7Ms = todayMs;
-  for (let i = 1; i < 7; i++) last7Ms += days[dayKey(addDays(now, -i))]?.focusMs ?? 0;
+  const daily30: DayStat[] = [];
+  for (let i = 29; i >= 0; i--) {
+    const k = dayKey(addDays(now, -i));
+    daily30.push({ day: k, focusMs: focusOn(k), met: met(k) });
+  }
+  const last7Ms = daily30.slice(-7).reduce((s, d) => s + d.focusMs, 0);
+  const last30Ms = daily30.reduce((s, d) => s + d.focusMs, 0);
+  const pomodoros30 = daily30.reduce((s, d) => s + (days[d.day]?.pomodoros ?? 0), 0);
 
   // Current streak: ending today if met, else ending yesterday (today hasn't ended yet).
   let streak = 0;
@@ -604,21 +626,38 @@ export function barStats(doc: Doc, key: string, now: number): BarStats {
     if (met(dayKey(addDays(now, -j)))) bestStreak = Math.max(bestStreak, ++run);
     else run = 0;
   }
-  const pomodorosTotal = Object.values(days).reduce((s, e) => s + e.pomodoros, 0);
-  return { todayMs, goalMs, last7Ms, streak, bestStreak, pomodorosToday: days[today]?.pomodoros ?? 0, pomodorosTotal };
+  return {
+    todayMs,
+    goalMs,
+    last7Ms,
+    last30Ms,
+    streak,
+    bestStreak,
+    pomodorosToday: days[today]?.pomodoros ?? 0,
+    pomodoros30,
+    goalMetDays30: daily30.filter((d) => d.met).length,
+    avg30Ms: Math.round(last30Ms / 30),
+    daily30,
+  };
 }
 
-/** Informational focus total across every Pomodoro bar (no goal or streak). */
-export function allBarsFocus(doc: Doc, now: number): { todayMs: number; last7Ms: number } {
-  let todayMs = 0;
-  let last7Ms = 0;
+export interface FocusTotals {
+  todayMs: number;
+  last7Ms: number;
+  last30Ms: number;
+}
+
+/** Informational focus total across Pomodoro bars (no goal or streak); archived bars only when asked. */
+export function allBarsFocus(doc: Doc, now: number, opts: { includeArchived?: boolean } = {}): FocusTotals {
+  const out: FocusTotals = { todayMs: 0, last7Ms: 0, last30Ms: 0 };
   for (const b of doc.bars) {
-    if (b.type !== 'pomodoro') continue;
+    if (b.type !== 'pomodoro' || (b.archivedAt !== undefined && !opts.includeArchived)) continue;
     const s = barStats(doc, b.key, now);
-    todayMs += s.todayMs;
-    last7Ms += s.last7Ms;
+    out.todayMs += s.todayMs;
+    out.last7Ms += s.last7Ms;
+    out.last30Ms += s.last30Ms;
   }
-  return { todayMs, last7Ms };
+  return out;
 }
 
 export function mergeFocusLogs(a: FocusLog, b: FocusLog): FocusLog {
