@@ -16,6 +16,8 @@ export interface NewBarInput {
   current?: number;
   steps?: number[];
   pomodoro?: Partial<PomodoroConfig>;
+  /** Timers: Goal timer (default) or Simple timer. */
+  goal?: boolean;
 }
 
 /** Create a bar with sensible defaults for its type. */
@@ -24,7 +26,7 @@ export function createBar(input: NewBarInput, now: number, order = 0): Bar {
   const defaults: Record<BarType, { start: number; end: number; current: number }> = {
     counter: { start: 0, end: 100, current: 0 },
     clock: { start: now, end: now + 7 * 24 * 3600_000, current: now },
-    timer: { start: 0, end: 25 * 60_000, current: 0 },
+    timer: { start: 0, end: 60 * 60_000, current: 0 },
     pomodoro: { start: 0, end: 0, current: 0 },
   };
   const d = defaults[type];
@@ -42,6 +44,7 @@ export function createBar(input: NewBarInput, now: number, order = 0): Bar {
     steps: input.steps ?? [...DEFAULT_STEPS],
     updatedAt: now,
     order,
+    ...(type === 'timer' ? { goal: input.goal !== false } : {}),
     ...(config ? { pomodoro: newPomodoroData(config, now), end: config.dailyGoalMinutes * 60_000 } : {}),
   };
 }
@@ -87,9 +90,20 @@ export function isTemporal(bar: Bar): boolean {
   return bar.type === 'clock' || (bar.type === 'timer' && bar.running);
 }
 
-/** Has the bar reached (or passed) its end? */
+/** A timer that counts toward a goal (every timer except a Simple timer). */
+export function isGoalTimer(bar: Bar): boolean {
+  return bar.type === 'timer' && bar.goal !== false;
+}
+
+/** A timer that just counts up, with no goal. */
+export function isSimpleTimer(bar: Bar): boolean {
+  return bar.type === 'timer' && bar.goal === false;
+}
+
+/** Has the bar reached (or passed) its end? Simple timers never do. */
 export function isComplete(bar: Bar, now: number): boolean {
   if (bar.type === 'pomodoro') return bar.pomodoro?.state.status === 'complete';
+  if (isSimpleTimer(bar)) return false;
   const v = valueAt(bar, now);
   return bar.start <= bar.end ? v >= bar.end : v <= bar.end;
 }
@@ -101,7 +115,7 @@ export function isComplete(bar: Bar, now: number): boolean {
 export function projectedEnd(bar: Bar, now: number): number | null {
   if (bar.type === 'clock') return bar.end > now ? bar.end : null;
   if (bar.type === 'timer' && bar.running && bar.progress.start !== undefined) {
-    if (bar.start > bar.end) return null;
+    if (isSimpleTimer(bar) || bar.start > bar.end) return null;
     const remaining = bar.end - valueAt(bar, now);
     return remaining > 0 ? now + remaining : null;
   }

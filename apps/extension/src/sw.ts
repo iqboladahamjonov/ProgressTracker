@@ -1,6 +1,8 @@
 import {
   advancePomodoro,
   badgeText,
+  elapsedBadgeText,
+  isSimpleTimer,
   barStats,
   currentSegment,
   isComplete,
@@ -70,7 +72,8 @@ async function updateBadge(doc: Doc, now = Date.now()) {
   if (pb) {
     ({ text, color } = pb);
   } else if (timer) {
-    text = badgeText(timer.end - valueAt(timer, now));
+    // A Simple timer shows elapsed time; a Goal timer shows the time left.
+    text = isSimpleTimer(timer) ? elapsedBadgeText(valueAt(timer, now)) : badgeText(timer.end - valueAt(timer, now));
     color = isComplete(timer, now) ? '#2e7d32' : '#111111';
   }
   await chrome.action.setBadgeBackgroundColor({ color });

@@ -101,3 +101,12 @@ export function badgeText(remainingMs: number): string {
   if (h < 48) return h + 'h';
   return Math.round(h / 24) + 'd';
 }
+
+/** Compact badge text (≤4 chars) for elapsed time in ms: minutes under 100, then hours, then days. */
+export function elapsedBadgeText(elapsedMs: number): string {
+  const min = Math.floor(Math.max(0, elapsedMs) / 60_000);
+  if (min < 100) return String(min);
+  const h = Math.floor(min / 60);
+  if (h < 48) return h + 'h';
+  return Math.floor(h / 24) + 'd';
+}

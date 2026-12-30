@@ -321,9 +321,6 @@ export function App({ adapter, platform }: AppProps) {
         <span class="sync" role="status" aria-live="polite">
           {syncMsg || (syncStatus && syncStatus.phase !== 'off' ? syncStatus.text : adapter.status())}
         </span>
-        <a href="https://github.com/organisciak/progress-timer" target="_blank" rel="noopener noreferrer">
-          Based on progress-timer by Peter Organisciak
-        </a>
       </footer>
     </div>
   );

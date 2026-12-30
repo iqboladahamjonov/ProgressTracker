@@ -12,7 +12,7 @@
 
 - **Counters** for word counts, pages, items… with quick-step buttons (−50 … +50, customisable per bar).
 - **Due dates** that fill by themselves as time passes between a start and a deadline.
-- **Timers** toward a goal duration that keep counting while the panel is closed or the browser restarts.
+- **Timers** that keep counting while the panel is closed or the browser restarts: a **Goal timer** fills a bar toward a goal duration, a **Simple timer** just counts up. Switch modes at any time without losing time.
 - **Pomodoro focus sessions.** Set a daily goal (say 2 hours) and it's split into 25-minute focus blocks with short breaks and a long break after every fourth. Everything is adjustable.
   - Only focus time counts toward the goal; breaks and pauses don't.
   - Each Pomodoro bar has its own daily goal, streak and 90-day history.
@@ -21,9 +21,9 @@
   - A choice of sound for the end of focus and the end of a break.
   - Keyboard shortcuts (Alt+Shift+O to start/pause, Alt+Shift+K to skip; changeable in the browser).
   - Credit focus time to any number of your timer and counter bars.
-- **Notifications** when a timer reaches its goal, a due date arrives or a Pomodoro phase ends. The toolbar badge shows the minutes left.
+- **Notifications** when a timer reaches its goal, a due date arrives or a Pomodoro phase ends. The toolbar badge shows the minutes left (or the elapsed time of a Simple timer).
 - **Side panel by default**, plus a popup (optional) and a full-page view.
-- Markdown notes, drag-to-reorder (or keyboard), undo delete, light and dark themes, focus stats.
+- README-style Markdown notes with Edit / Preview (headings, lists, task lists, tables, code, links), drag-to-reorder (or keyboard), undo delete, light and dark themes, focus stats.
 - **Private by design:** no ads, no analytics. By default there's no account and no server: data lives in the browser's own extension storage and syncs through Chrome or Edge sync. JSON export/import is built in, and it also imports exports from the original progress-timer.
 - **Optional sync across devices** (Chrome ↔ Edge ↔ other computers). Sign in with an emailed link. Everything is end-to-end encrypted on your device with a sync passphrase (plus a recovery key) before it's stored in Firebase in the EU, so the server can't read your bars.
 

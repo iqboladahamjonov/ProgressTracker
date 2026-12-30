@@ -25,6 +25,8 @@ function copySounds(): Plugin {
         if (!existsSync(src)) throw new Error(`Missing sound file: sounds/${source}`);
         copyFileSync(src, `${out}/${slug}`);
       }
+      // The MIT notice (with the original author's copyright) ships inside the package.
+      copyFileSync(here('../../LICENSE'), `${options.dir ?? here('./dist')}/LICENSE`);
     },
   };
 }

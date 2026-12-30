@@ -30,6 +30,11 @@ export interface Bar {
   updatedAt: number;
   /** Display position, ascending. */
   order: number;
+  /**
+   * Timers only: true for a Goal timer (counts toward `end`), false for a Simple timer (counts
+   * up with no goal; `end` keeps the last goal for switching back). Missing on load means true.
+   */
+  goal?: boolean;
   /** Pomodoro bars only: configuration and session state. */
   pomodoro?: PomodoroData;
 }

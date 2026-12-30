@@ -3,6 +3,7 @@ import {
   DEFAULT_POMODORO_CONFIG,
   DEFAULT_STEPS,
   plan,
+  renderMarkdown,
   planTotals,
   soundFile,
   SOUNDS,
@@ -32,7 +33,7 @@ export interface BarEditorProps {
 const TYPE_HELP: Record<BarType, string> = {
   counter: 'Count anything — words, pages, items. Use the quick-step buttons.',
   clock: 'Time until a due date. Fills as real time passes.',
-  timer: 'A stopwatch toward a goal duration. Start and pause as you work.',
+  timer: 'A stopwatch. Count toward a goal duration, or just count up. Start and pause as you work.',
   pomodoro: 'A daily focus goal split into focus sessions with short and long breaks.',
 };
 
@@ -55,7 +56,9 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
   const [end, setEnd] = useState(String(bar?.type === 'counter' ? bar.end : 100));
   const [current, setCurrent] = useState(String(bar?.type === 'counter' ? bar.current : 0));
   const [steps, setSteps] = useState((bar?.steps ?? DEFAULT_STEPS).join(', '));
-  const goal = splitDuration(bar?.type === 'timer' ? bar.end : 25 * 60_000);
+  const goal = splitDuration(bar?.type === 'timer' && bar.end > 0 ? bar.end : 60 * 60_000);
+  const [goalMode, setGoalMode] = useState(bar?.type === 'timer' ? bar.goal !== false : true);
+  const [noteTab, setNoteTab] = useState<'edit' | 'preview'>('edit');
   const [gh, setGh] = useState(String(goal.h));
   const [gm, setGm] = useState(String(goal.m));
   const [gs, setGs] = useState(String(goal.s));
@@ -74,7 +77,7 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
   const submit = (e: Event) => {
     e.preventDefault();
     if (!name.trim()) return setError('Give the bar a name.');
-    let fields: Pick<Bar, 'start' | 'end' | 'current'> & { steps?: number[] };
+    let fields: Pick<Bar, 'start' | 'end' | 'current'> & { steps?: number[]; goal?: boolean };
     if (type === 'pomodoro') {
       const errs = Object.values(validateConfig(pc));
       if (errs.length) return setError(errs[0]!);
@@ -102,9 +105,11 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
       }
       fields = { start: s, end: en, current: c, steps: parsed };
     } else if (type === 'timer') {
-      const ms = ((Number(gh) || 0) * 3600 + (Number(gm) || 0) * 60 + (Number(gs) || 0)) * 1000;
-      if (ms <= 0) return setError('The goal must be longer than zero.');
-      fields = { start: 0, end: ms, current: bar?.type === 'timer' ? bar.current : 0 };
+      let ms = ((Number(gh) || 0) * 3600 + (Number(gm) || 0) * 60 + (Number(gs) || 0)) * 1000;
+      if (goalMode && ms <= 0) return setError('The goal must be longer than zero.');
+      // A Simple timer keeps its last goal (hidden) so switching back pre-fills it.
+      if (ms <= 0) ms = bar?.type === 'timer' && bar.end > 0 ? bar.end : 60 * 60_000;
+      fields = { start: 0, end: ms, current: bar?.type === 'timer' ? bar.current : 0, goal: goalMode };
     } else {
       const s = fromLocalInput(clockStart);
       const en = fromLocalInput(clockEnd);
@@ -141,10 +146,52 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
         Name
         <input value={name} onInput={(e) => setName(e.currentTarget.value)} required maxLength={120} autoFocus />
       </label>
-      <label>
-        Note <span class="hint">(markdown: **bold**, *italic*, [link](https://…), - list)</span>
-        <textarea rows={2} value={note} onInput={(e) => setNote(e.currentTarget.value)} maxLength={2000} />
-      </label>
+      <div class="note-field">
+        <div class="note-head">
+          <label for="bar-note" id="bar-note-label">
+            Note — markdown
+          </label>
+          <div class="note-tabs" role="tablist" aria-label="Note view">
+            {(['edit', 'preview'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                id={`note-tab-${t}`}
+                class={noteTab === t ? 'tab on' : 'tab'}
+                aria-selected={noteTab === t}
+                aria-controls={`note-panel-${t}`}
+                tabIndex={noteTab === t ? 0 : -1}
+                onClick={() => setNoteTab(t)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+                    e.preventDefault();
+                    const next = t === 'edit' ? 'preview' : 'edit';
+                    const target = e.key === 'Home' ? 'edit' : e.key === 'End' ? 'preview' : next;
+                    setNoteTab(target);
+                    (e.currentTarget.parentElement?.querySelector(`#note-tab-${target}`) as HTMLElement | null)?.focus();
+                  }
+                }}
+              >
+                {t === 'edit' ? 'Edit' : 'Preview'}
+              </button>
+            ))}
+          </div>
+        </div>
+        {noteTab === 'edit' ? (
+          <div role="tabpanel" id="note-panel-edit" aria-labelledby="note-tab-edit">
+            <textarea id="bar-note" rows={4} value={note} onInput={(e) => setNote(e.currentTarget.value)} maxLength={2000} />
+          </div>
+        ) : (
+          <div role="tabpanel" id="note-panel-preview" aria-labelledby="note-tab-preview" class="note-preview" tabIndex={0}>
+            {note.trim() ? (
+              <div class="note" dangerouslySetInnerHTML={{ __html: renderMarkdown(note) }} />
+            ) : (
+              <p class="hint">Nothing to preview</p>
+            )}
+          </div>
+        )}
+      </div>
       {type === 'counter' && (
         <div class="row">
           <label>
@@ -168,6 +215,20 @@ export function BarEditor({ bar, order, bars = [], assetUrl, onSave, onCancel }:
         </label>
       )}
       {type === 'timer' && (
+        <fieldset class="types timer-mode">
+          <legend>Timer mode</legend>
+          <label class={goalMode ? 'chip on' : 'chip'}>
+            <input type="radio" name="timer-mode" checked={goalMode} onChange={() => setGoalMode(true)} />
+            Goal timer
+          </label>
+          <label class={!goalMode ? 'chip on' : 'chip'}>
+            <input type="radio" name="timer-mode" checked={!goalMode} onChange={() => setGoalMode(false)} />
+            Simple timer
+          </label>
+        </fieldset>
+      )}
+      {type === 'timer' && !goalMode && <p class="hint">Counts up from zero with no goal and no alarm.</p>}
+      {type === 'timer' && goalMode && (
         <div class="row">
           <label>
             Goal hours

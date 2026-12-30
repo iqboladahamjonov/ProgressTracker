@@ -160,6 +160,8 @@ function sanitizeBar(rb: unknown, i: number, now: number): Bar | null {
     steps,
     updatedAt: num(rb.updatedAt, 0),
     order: num(rb.order, i),
+    // Timers shipped before 1.2 were all goal timers.
+    ...(type === 'timer' ? { goal: rb.goal !== false } : {}),
     ...(type === 'pomodoro' ? { pomodoro: sanitizePomodoro(rb.pomodoro, now), running: false } : {}),
   };
 }

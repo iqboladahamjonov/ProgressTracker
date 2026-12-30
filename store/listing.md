@@ -20,7 +20,7 @@ Progress Tracker turns anything you're working toward into a progress bar you ca
 **Three kinds of bars**
 • **Counter** — word counts, pages read, items collected. Quick buttons (−50 … +50) that you can customise per bar.
 • **Due date** — see how much time has passed between a start and a deadline. Fills by itself.
-• **Timer** — a stopwatch toward a goal duration. Start and pause as you work; it keeps counting when the panel is closed or the browser restarts.
+• **Timer** — a Goal timer toward a duration you set, or a Simple timer that just counts up. Start and pause as you work; it keeps counting when the panel is closed or the browser restarts.
 
 • **Pomodoro** — set a daily focus goal (say 2 hours) and it's split into 25-minute focus sessions with short breaks and a long break every fourth session (all adjustable). Breaks and pauses don't count toward the goal. Each Pomodoro bar keeps its own streak and 90-day history.
 
@@ -35,7 +35,7 @@ Progress Tracker turns anything you're working toward into a progress bar you ca
 • Opens in Chrome's side panel next to the page you're working on (or as a popup — your choice), plus a full-page view.
 • Notification when a timer reaches its goal, a due date arrives, or a Pomodoro phase ends.
 • The toolbar badge shows the minutes left — red while focusing, green on a break.
-• Notes on each bar with simple formatting and links.
+• Markdown notes on each bar, with headings, lists, task lists, tables, code and links, and a Preview tab.
 • Drag to reorder (or use the keyboard), undo delete, light and dark themes.
 
 **Your data stays yours**

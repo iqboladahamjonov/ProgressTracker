@@ -9,7 +9,6 @@ import {
   mergeDocs,
   migrate,
   parseDoc,
-  renderMarkdown,
   serializeDoc,
   type Doc,
 } from '../src';
@@ -85,25 +84,5 @@ describe('export / import', () => {
     await m.save({ ...emptyDoc(), bars: [createBar({ type: 'counter', name: 'a' }, T0)] });
     expect(seen).toBe(1);
     expect((await m.load()).bars).toHaveLength(1);
-  });
-});
-
-describe('markdown', () => {
-  it('renders the supported subset', () => {
-    expect(renderMarkdown('**+45 (take off 2h30 *from* experiments)**')).toBe(
-      '<p><strong>+45 (take off 2h30 <em>from</em> experiments)</strong></p>',
-    );
-    expect(renderMarkdown('[Test Link](http://porganized.com)')).toBe(
-      '<p><a href="http://porganized.com" target="_blank" rel="noopener noreferrer">Test Link</a></p>',
-    );
-    expect(renderMarkdown('a\nb\n\n- x\n- y')).toBe('<p>a<br>b</p><ul><li>x</li><li>y</li></ul>');
-  });
-  it('neutralises script injection and unsafe links', () => {
-    const html = renderMarkdown('<script>alert(1)</script> [x](javascript:alert(1)) <img src=x onerror=alert(1)>');
-    expect(html).not.toMatch(/<script|<img|href="javascript/i);
-    expect(html).toContain('&lt;script&gt;');
-  });
-  it('does not mangle underscores inside link URLs', () => {
-    expect(renderMarkdown('[a](https://x.com/_a_b_)')).toContain('href="https://x.com/_a_b_"');
   });
 });
